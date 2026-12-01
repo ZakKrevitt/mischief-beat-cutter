@@ -130,6 +130,28 @@ def test_a_failed_download_after_completion_is_on_the_bill_once(tmp_path, photos
 
 
 @needs_ffmpeg
+def test_a_dropped_poll_connection_is_on_the_bill_once(tmp_path, photos, techno_track, clip_bytes, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+    fake = FakeOpenRouter(content=clip_bytes)
+    monkeypatch.setattr(cli, "ClientOptions", fake.opts)
+    real_poll = cli.poll
+
+    def dropped(*a, **k):
+        raise ConnectionResetError("connection reset by peer")
+
+    monkeypatch.setattr(cli, "poll", dropped)
+    try:
+        assert run(tmp_path, photos, techno_track) == 1
+        assert "bill: $0.060 this run" in capsys.readouterr().out  # the jobs may still finish and bill
+        monkeypatch.setattr(cli, "poll", real_poll)
+        assert run(tmp_path, photos, techno_track) == 0
+        assert fake.submits == 4, "the next run resumes, never resubmits"
+        assert "bill: $0.000 this run" in capsys.readouterr().out  # not counted twice
+    finally:
+        fake.server.shutdown()
+
+
+@needs_ffmpeg
 def test_bad_key_stops_the_batch_early(tmp_path, photos, techno_track, clip_bytes, monkeypatch, capsys):
     monkeypatch.chdir(tmp_path)
     fake = FakeOpenRouter(submit_status=401, content=clip_bytes)

@@ -234,6 +234,10 @@ def make_clip(job: ClipJob, still: Path, out: Path, bill: "Bill", log: Path) -> 
             bill.add(job.estimated_cost_usd)  # may finish and bill; counted here, not again on resume
         # Anything else (404, 5xx, timeout) keeps the job file: the next run polls again.
         raise
+    except Exception:  # dropped connection or timeout after the retries: the job may still finish and bill
+        if not resumed:
+            bill.add(job.estimated_cost_usd)
+        raise
     pending.write_text(json.dumps(finished))  # keeps expires_at and the cost for a resumed download
     try:
         video = download(finished, opts)
@@ -247,6 +251,10 @@ def make_clip(job: ClipJob, still: Path, out: Path, bill: "Bill", log: Path) -> 
                                 "as a new paid clip.", status=err.status) from err
         if not resumed:
             bill.add(job.estimated_cost_usd)  # completed and billed; the next run downloads it without adding it again
+        raise
+    except Exception:  # dropped connection after the retries: completed and billed
+        if not resumed:
+            bill.add(job.estimated_cost_usd)
         raise
     tmp = out.with_suffix(".part")
     tmp.write_bytes(video)
