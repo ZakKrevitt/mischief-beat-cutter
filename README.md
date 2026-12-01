@@ -2,7 +2,9 @@
 
 Give it a track and a folder of photos. It finds the beat, turns the photos into about 40 short clips with [tbc/mischief-1](https://openrouter.ai/tbc/mischief-1) on OpenRouter, and cuts them into a 20 to 30 second music video with every cut on the kick.
 
-<!-- Hero GIF goes here after the first paid run: media/cut.gif -->
+![The first 8 seconds of the demo cut: robots, goats and a wind turbine on an ecovillage night, cut on the kick](media/cut.gif)
+
+The GIF has no sound. Watch [media/cut.mp4](media/cut.mp4) with the track: 29.7 s, 40 cuts at 129 BPM, made from 6 photos and 40 clips for $0.64 in all.
 
 A 30 second cut from 40 clips of 3 s at 480p costs about $0.60. You can try the whole edit for free first with `--preview`.
 
@@ -81,6 +83,18 @@ beat-cutter music --size pro --prompt "..."          # a full-length song, $0.08
 `stills` uses `google/gemini-3-pro-image` with the style in `prompts/style.txt`. Pass `--refs <folder>` to send style reference images along with each prompt, and keep that folder outside the repo if the images are not yours.
 
 `music` uses Google's Lyria 3 on OpenRouter. Name the tempo and ask for the kick from the first bar, so the beat tracker gets a clean grid. If the audio arrives without a header, it is wrapped as 48 kHz stereo WAV and its length is checked; if the length is wrong, the command stops, keeps the raw audio, and tells you how to convert it, so you never pay twice.
+
+## The demo run
+
+| | |
+| --- | --- |
+| Track | `samples/track.mp3`, a 30.8 s Lyria 3 clip from `prompts/music.txt`, detected at 129 BPM, $0.04, 9 s |
+| Photos | 6 black-and-white stills in `samples/photos/` |
+| Clips | 40 clips of 3 s at 480p, $0.015 each, $0.60 in all, 13 to 30 s each with 3 in flight |
+| Cut | `media/cut.mp4`: 29.7 s, 40 segments, every clip used once |
+| Log | `media/runs.jsonl` has the cost and wall time of every call |
+
+All 40 clips came back usable. The barn dance, the drum, the goats and the turbine move best. The crowd at the bonfire reads as human figures more than robots, and the sparking face is darker than the rest of the set.
 
 ## What it costs
 

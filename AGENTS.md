@@ -46,12 +46,12 @@ GET  /api/v1/videos/{id}/content?index=0    -> MP4 bytes
 
 OpenRouter's model list shows both Lyria prices as 0. The real prices are only in the model descriptions. OpenRouter's audio docs say streamed audio is pcm16 only, so `music` asks for `audio: {"format": "pcm16"}` by default (`--audio-format none` leaves it out). Chunks are base64-decoded one by one when each is a whole number of quanta, because chunks padded one by one would silently corrupt if joined first. Containers are named from their magic bytes (MP3, WAV, FLAC, Ogg, M4A). Headerless PCM16 is wrapped as WAV at `--pcm-rate` and `--pcm-channels` (default 48 kHz stereo, from Lyria's description). The length is then checked: a clip must come out between 20 and 40 s, or the command fails, saves the raw `.pcm`, and lists the length under other common readings, so a wrong guess can never become a half- or double-speed track with the wrong BPM.
 
-Still to confirm with the first paid call (these are written as defensive code until then):
+Confirmed by the first paid run (2026-12-01, `beat-cutter music --prompt-file prompts/music.txt` with the defaults):
 
-- [ ] Whether Lyria accepts `audio.format: "pcm16"`, and the container it returns.
-- [ ] The PCM sample rate and channel count, if headerless.
-- [ ] Whether `usage.cost` arrives in the final stream chunk for Lyria.
-- [ ] Lyria clip length, and whether the prompt's BPM is honoured.
+- [x] Lyria accepted `audio: {"format": "pcm16"}` without a voice and returned an MP3 anyway (44.1 kHz stereo, about 194 kbps), so the headerless PCM path was not needed. The PCM length check stays as a guard.
+- [x] `usage.cost` arrived in the stream: $0.04, matching the description price.
+- [x] The clip is 30.8 s, and the prompt's 130 BPM came out as 129.2 BPM detected, close enough for the cutter.
+- [x] One call, 8.7 s wall time, no retry needed.
 
 ## How the cut works
 
@@ -79,6 +79,8 @@ Still to confirm with the first paid call (these are written as defensive code u
 - Tests stay offline: `tests/test_mischief.py` has a fake OpenRouter on localhost, and `tests/conftest.py` makes synthetic techno.
 
 ## What broke or surprised
+
+- First paid run: 40 of 40 mischief clips succeeded, $0.015 each as reported by `usage.cost`, 12.8 to 29.5 s each with 3 in flight. Every clip was used exactly once in the 40-segment cut.
 
 - librosa's beat tracker on the full spectrum locked onto the off-beat hi-hats of a four-on-the-floor loop, half a beat late. Tracking only the low band fixed it.
 - The tracker's own tempo is rounded to its analysis frames (143.6 for a 140 BPM loop). A line fit through the beat times gives the right number.
