@@ -22,7 +22,7 @@ from pathlib import Path
 from . import beats as beatlib
 from . import render
 from .mischief import FRAME_SIZES, Budget, ClientOptions, MischiefError, download, map_with_concurrency, poll, submit
-from .music import MUSIC_PRICE_USD, generate_track
+from .music import MUSIC_PRICE_USD, PcmLengthError, generate_track
 from .plan import ClipJob, file_digest, plan_clips, plan_cut
 from .stills import IMAGE_MODEL, IMAGE_PRICE_USD, generate_still, read_scenes
 
@@ -41,7 +41,7 @@ def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     try:
         return args.func(args)
-    except (MischiefError, RuntimeError, ValueError, FileNotFoundError) as err:
+    except (MischiefError, RuntimeError, ValueError, OSError) as err:  # OSError covers URLError
         print(f"error: {err}", file=sys.stderr)
         return 1
     except KeyboardInterrupt:
@@ -88,6 +88,10 @@ def build_parser() -> argparse.ArgumentParser:
     m.add_argument("--size", choices=tuple(MUSIC_PRICE_USD), default="clip", help="clip: 30 s, $0.04. pro: full song, $0.08")
     m.add_argument("--seed", type=int, default=None)
     m.add_argument("--out", type=Path, default=Path("samples/track"), help="file name without extension")
+    m.add_argument("--audio-format", default="pcm16",
+                   help='audio format to ask for; OpenRouter streams pcm16 (default). "none" leaves it out')
+    m.add_argument("--pcm-rate", type=int, default=48_000, help="sample rate if the audio arrives without a header")
+    m.add_argument("--pcm-channels", type=int, choices=(1, 2), default=2)
     m.set_defaults(func=cmd_music)
 
     s = sub.add_parser("stills", help="make start images with an image model (paid)")
@@ -230,13 +234,24 @@ def make_clip(job: ClipJob, still: Path, out: Path, budget: Budget, log: Path) -
         pending.write_text(json.dumps(job_obj))
     try:
         finished = poll(job_obj, opts)
-        video = download(finished, opts)
     except MischiefError as err:
-        gone = err.status in (404, 410)  # finished, but the download link expired (24 h)
-        if gone or (err.job and err.job.get("status") in ("failed", "cancelled", "expired")):
+        if err.job and err.job.get("status") in ("failed", "cancelled", "expired"):
             pending.unlink(missing_ok=True)  # terminal: the next run submits a fresh job
             if hold:
                 hold.release()  # failed clips do not count against the budget
+        # Anything else (404, 5xx, timeout) keeps the job file: the next run polls again.
+        raise
+    pending.write_text(json.dumps(finished))  # keeps expires_at and the cost for a resumed download
+    try:
+        video = download(finished, opts)
+    except MischiefError as err:
+        if err.status in (404, 410):
+            # Completed and billed, but the link expired (24 h): the clip is gone for good.
+            pending.unlink(missing_ok=True)
+            if hold:
+                hold.settle(None)
+            raise MischiefError(f"{out.stem} finished but its download link expired; the next run makes it again "
+                                "as a new paid clip.", status=err.status) from err
         raise
     tmp = out.with_suffix(".part")
     tmp.write_bytes(video)
@@ -264,7 +279,18 @@ def unclear(out: Path, hold, err: Exception) -> None:
 def cmd_music(args) -> int:
     prompt = args.prompt if args.prompt else args.prompt_file.read_text().strip()
     print(f"making a track with Lyria 3 ({args.size}, about ${MUSIC_PRICE_USD[args.size]:.2f})...")
-    track = generate_track(prompt, args.size, args.seed)
+    try:
+        fmt = None if args.audio_format.lower() == "none" else args.audio_format
+        track = generate_track(prompt, args.size, args.seed, audio_format=fmt,
+                               pcm_rate=args.pcm_rate, pcm_channels=args.pcm_channels)
+    except PcmLengthError as err:
+        raw = args.out.with_suffix(".pcm")
+        raw.parent.mkdir(parents=True, exist_ok=True)
+        raw.write_bytes(err.data)
+        append_log(Path("media/runs.jsonl"), {"kind": "music", "file": raw.name, "cost_usd": None,
+                                              "estimated_cost_usd": MUSIC_PRICE_USD[args.size], "note": "length check failed"})
+        raise MischiefError(f"{err} The paid audio is saved as {raw}. Convert it with the right reading, for example: "
+                            f"ffmpeg -f s16le -ar 24000 -ac 1 -i {raw} {args.out.with_suffix('.wav')}") from None
     out = args.out.with_suffix(f".{track.ext}")
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_bytes(track.audio)

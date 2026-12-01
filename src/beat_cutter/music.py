@@ -1,9 +1,15 @@
 """Make a backing track with Google's Lyria 3 on OpenRouter.
 
 Lyria is a chat model with audio output, so it goes through /api/v1/chat/completions
-with modalities ["text", "audio"]. OpenRouter streams audio output as server-sent
-events; each chunk can carry base64 audio in choices[0].delta.audio.data. This module
-collects those chunks, works out the container from the bytes, and saves the file.
+with modalities ["text", "audio"]. OpenRouter streams audio output as server-sent events,
+and its docs say streamed audio is pcm16 only, asked for with audio: {"format": "pcm16"}.
+Each chunk carries base64 audio in choices[0].delta.audio.data. This module decodes the
+chunks, names the container from its bytes, and wraps headerless PCM16 as WAV.
+
+PCM has no header, so the sample rate and channel count are a guess (48 kHz stereo, from
+Lyria's description). A wrong guess would give a half- or double-speed track and the wrong
+BPM, so the length is checked against what the model makes (about 30 s for a clip) and a
+mismatch fails loudly, with the raw audio kept.
 
   google/lyria-3-clip-preview   a 30 second clip, $0.04
   google/lyria-3-pro-preview    a full-length song, $0.08
@@ -46,7 +52,8 @@ class Track:
 
 
 def generate_track(prompt: str, size: str = "clip", seed: int | None = None, api_key: str | None = None,
-                   base_url: str = OPENROUTER_BASE_URL) -> Track:
+                   base_url: str = OPENROUTER_BASE_URL, audio_format: str | None = None,
+                   pcm_rate: int = 48_000, pcm_channels: int = 2) -> Track:
     if size not in MUSIC_MODELS:
         raise MischiefError(f"size must be one of {', '.join(MUSIC_MODELS)}, got {size}.")
     if not prompt.strip():
@@ -63,6 +70,8 @@ def generate_track(prompt: str, size: str = "clip", seed: int | None = None, api
     }
     if seed is not None:
         body["seed"] = seed
+    if audio_format:
+        body["audio"] = {"format": audio_format}
     req = urllib.request.Request(
         urllib.parse.urljoin(base_url, "/api/v1/chat/completions"),
         data=json.dumps(body).encode(),
@@ -83,7 +92,11 @@ def generate_track(prompt: str, size: str = "clip", seed: int | None = None, api
         raise MischiefError(f"OpenRouter {err.code} on music request: {raw[:500]}", status=err.code, body=raw) from None
     if not chunks:
         raise MischiefError(f"The music model returned no audio. Text it sent: {text[:300] or '(none)'}")
-    audio, ext = to_audio_file(base64.b64decode("".join(chunks)))
+    raw = decode_chunks(chunks)
+    audio, ext = to_audio_file(raw)
+    if ext == "pcm":
+        audio, ext = wrap_pcm(raw, pcm_rate, pcm_channels), "wav"
+        check_pcm_length(raw, pcm_rate, pcm_channels, size)
     return Track(audio=audio, ext=ext, text=text, cost_usd=cost, estimated_cost_usd=MUSIC_PRICE_USD[size],
                  wall_time_s=time.monotonic() - started, model=MUSIC_MODELS[size])
 
@@ -127,9 +140,16 @@ def parse_stream(lines) -> tuple[list[str], str, float | None]:
     return chunks, "".join(text).strip(), cost
 
 
-def to_audio_file(data: bytes, sample_rate: int = 48_000, channels: int = 2) -> tuple[bytes, str]:
-    """Names the container from its magic bytes. Headerless PCM16 is wrapped as WAV
-    (Lyria makes 48 kHz stereo)."""
+def decode_chunks(chunks: list[str]) -> bytes:
+    """Decodes streamed base64 audio. Chunks padded one by one must be decoded one by one:
+    joining "QQ==" and "Qg==" first would silently corrupt the audio."""
+    if all(len(c) % 4 == 0 for c in chunks):
+        return b"".join(base64.b64decode(c) for c in chunks)
+    return base64.b64decode("".join(chunks))
+
+
+def to_audio_file(data: bytes) -> tuple[bytes, str]:
+    """Names the container from its magic bytes. Returns ext "pcm" for headerless audio."""
     if data[:3] == b"ID3" or (len(data) > 1 and data[0] == 0xFF and data[1] & 0xE0 == 0xE0):
         return data, "mp3"
     if data[:4] == b"RIFF" and data[8:12] == b"WAVE":
@@ -140,13 +160,43 @@ def to_audio_file(data: bytes, sample_rate: int = 48_000, channels: int = 2) -> 
         return data, "ogg"
     if data[4:8] == b"ftyp":
         return data, "m4a"
+    return data, "pcm"
+
+
+def wrap_pcm(data: bytes, sample_rate: int = 48_000, channels: int = 2) -> bytes:
+    """Wraps headerless PCM16 as WAV. The rate and channels cannot be read from the bytes."""
     buf = io.BytesIO()
     with wave.open(buf, "wb") as w:
         w.setnchannels(channels)
         w.setsampwidth(2)
         w.setframerate(sample_rate)
         w.writeframes(data)
-    return buf.getvalue(), "wav"
+    return buf.getvalue()
+
+
+EXPECTED_SECONDS = {"clip": (20.0, 40.0), "pro": (60.0, 400.0)}
+COMMON_PCM = [(48_000, 2), (44_100, 2), (24_000, 1), (24_000, 2), (48_000, 1)]
+
+
+def check_pcm_length(data: bytes, rate: int, channels: int, size: str) -> None:
+    """A wrong rate or channel count would make a half- or double-speed track, and the
+    cutter would then find the wrong BPM with no error. Fail loudly instead."""
+    lo, hi = EXPECTED_SECONDS[size]
+    seconds = len(data) / (2 * rate * channels)
+    if lo <= seconds <= hi:
+        return
+    options = ", ".join(f"{r} Hz x{c}: {len(data) / (2 * r * c):.1f} s" for r, c in COMMON_PCM)
+    raise PcmLengthError(
+        f"The headerless audio is {seconds:.1f} s as {rate} Hz x{channels}, outside the expected {lo:.0f} to {hi:.0f} s. "
+        f"Other readings: {options}.", data)
+
+
+class PcmLengthError(MischiefError):
+    """Carries the raw bytes, so a paid track is never thrown away."""
+
+    def __init__(self, message: str, data: bytes):
+        super().__init__(message)
+        self.data = data
 
 
 def _decode(raw: bytes | str) -> str:

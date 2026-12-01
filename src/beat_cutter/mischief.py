@@ -95,7 +95,7 @@ def validate_request(image: Any, prompt: str | None, duration: int | None = None
 def to_image_url(image: str | Path | bytes) -> str:
     """Turns a file path, URL or bytes into something the API accepts as an image_url."""
     if isinstance(image, bytes):
-        return _data_url(image, "image/png")
+        return _data_url(image, sniff_mime(image))
     text = str(image)
     if text.startswith(("http://", "https://", "data:")):
         return text
@@ -153,6 +153,10 @@ def poll(job: dict, opts: ClientOptions | None = None) -> dict:
 def download(job: dict, opts: ClientOptions | None = None) -> bytes:
     """Step 3: download the finished MP4. Links expire 24 h after the job finishes."""
     opts = opts or ClientOptions()
+    expires = job.get("expires_at")
+    if isinstance(expires, (int, float)) and expires < time.time():
+        raise MischiefError(f"Job {job.get('id')} expired at {time.strftime('%Y-%m-%d %H:%M:%S UTC', time.gmtime(expires))}. "
+                            "Generating it again is a new paid run.", status=410, job=job)
     urls = job.get("unsigned_urls") or []
     url = urls[0] if urls else f"/api/v1/videos/{job['id']}/content?index=0"
     return _with_retry(lambda: _request(opts, url))
@@ -322,6 +326,17 @@ def _error_message(text: str) -> str:
 
 def _data_url(data: bytes, mime: str) -> str:
     return f"data:{mime};base64,{base64.b64encode(data).decode()}"
+
+
+def sniff_mime(data: bytes) -> str:
+    """Names an image type from its first bytes, as sniffMime in mischief.ts does."""
+    if data[:2] == b"\xff\xd8":
+        return "image/jpeg"
+    if data[:8] == b"\x89PNG\r\n\x1a\n":
+        return "image/png"
+    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return "image/webp"
+    raise MischiefError("Unsupported image bytes: use JPEG, PNG or WebP.")
 
 
 def _mime_from_path(path: Path) -> str:

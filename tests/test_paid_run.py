@@ -147,3 +147,32 @@ def test_poll_outage_keeps_the_job_for_the_next_run(tmp_path, photos, techno_tra
         assert fake.submits == 4
     finally:
         fake.server.shutdown()
+
+
+@needs_ffmpeg
+def test_poll_404_keeps_the_job_and_never_resubmits(tmp_path, photos, techno_track, clip_bytes, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    fake = FakeOpenRouter(content=clip_bytes, flaky_polls=1000, poll_status=404)
+    monkeypatch.setattr(cli, "ClientOptions", fake.opts)
+    try:
+        assert run(tmp_path, photos, techno_track) == 1
+        assert fake.submits == 4
+        assert len(list((tmp_path / "media/clips").glob("*.job.json"))) == 4
+        fake.flaky = 0
+        assert run(tmp_path, photos, techno_track) == 0
+        assert fake.submits == 4
+    finally:
+        fake.server.shutdown()
+
+
+@needs_ffmpeg
+def test_expired_download_is_counted_and_dropped(tmp_path, photos, techno_track, clip_bytes, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+    fake = FakeOpenRouter(content=clip_bytes, content_status=410)
+    monkeypatch.setattr(cli, "ClientOptions", fake.opts)
+    try:
+        assert run(tmp_path, photos, techno_track) == 1
+        assert "download link expired" in capsys.readouterr().err
+        assert not list((tmp_path / "media/clips").glob("*.job.json"))  # next run makes them again
+    finally:
+        fake.server.shutdown()

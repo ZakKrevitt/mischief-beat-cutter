@@ -71,7 +71,7 @@ def preview_clip(still: Path, out: Path, seconds: int, move: int, size: tuple[in
     frames = seconds * 16
     expr = PREVIEW_MOVES[move % len(PREVIEW_MOVES)]
     run(["-loop", "1", "-i", str(still),
-         "-vf", f"scale={w * 2}:{h * 2},zoompan={expr}:d={frames}:s={w}x{h}:fps=16,setsar=1",
+         "-vf", f"scale={w * 2}:{h * 2}:force_original_aspect_ratio=increase,crop={w * 2}:{h * 2},zoompan={expr}:d={frames}:s={w}x{h}:fps=16,setsar=1",
          "-frames:v", str(frames), "-c:v", "libx264", "-preset", "veryfast", "-pix_fmt", "yuv420p", str(out)])
     return out
 

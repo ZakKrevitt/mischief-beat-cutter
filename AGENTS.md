@@ -44,11 +44,12 @@ GET  /api/v1/videos/{id}/content?index=0    -> MP4 bytes
 | Music | `google/lyria-3-pro-preview` | same | $0.08 per song | full length |
 | Stills | `google/gemini-3-pro-image` | `/api/v1/chat/completions` | about $0.14 | `modalities: ["image", "text"]`, `image_config.aspect_ratio: "16:9"`; image in `choices[0].message.images[0].image_url.url` |
 
-OpenRouter's model list shows both Lyria prices as 0. The real prices are only in the model descriptions. `music.py` reads `usage.cost` if the stream sends it, and names the file from its magic bytes (MP3, WAV, FLAC, Ogg or M4A). Headerless audio is treated as 48 kHz stereo PCM16 and wrapped as WAV.
+OpenRouter's model list shows both Lyria prices as 0. The real prices are only in the model descriptions. OpenRouter's audio docs say streamed audio is pcm16 only, so `music` asks for `audio: {"format": "pcm16"}` by default (`--audio-format none` leaves it out). Chunks are base64-decoded one by one when each is a whole number of quanta, because chunks padded one by one would silently corrupt if joined first. Containers are named from their magic bytes (MP3, WAV, FLAC, Ogg, M4A). Headerless PCM16 is wrapped as WAV at `--pcm-rate` and `--pcm-channels` (default 48 kHz stereo, from Lyria's description). The length is then checked: a clip must come out between 20 and 40 s, or the command fails, saves the raw `.pcm`, and lists the length under other common readings, so a wrong guess can never become a half- or double-speed track with the wrong BPM.
 
 Still to confirm with the first paid call (these are written as defensive code until then):
 
-- [ ] Lyria's audio container, and whether it streams one chunk or many.
+- [ ] Whether Lyria accepts `audio.format: "pcm16"`, and the container it returns.
+- [ ] The PCM sample rate and channel count, if headerless.
 - [ ] Whether `usage.cost` arrives in the final stream chunk for Lyria.
 - [ ] Lyria clip length, and whether the prompt's BPM is honoured.
 
@@ -66,7 +67,7 @@ Still to confirm with the first paid call (these are written as defensive code u
 - Analyse the track before spending anything, so a bad input fails for free.
 - Estimate the whole batch first with `Budget.approve` (asks above $5, refuses above $20), hold each clip with `Budget.reserve`, then `hold.settle(cost)` or `hold.release()` if it fails. `reserve` refuses to cross $5 unless `approve` was confirmed.
 - At most 3 clips in flight (`--concurrency` accepts 1 to 3), and never more than $20 a run (`--max-usd` only lowers it).
-- A clip's file name is a hash of its photo bytes, prompt, duration, resolution and take number. A finished file is never regenerated. The job is written to `<key>.job.json` right after submit, so an interrupted run resumes polling instead of paying again. A submit that fails with a 4xx is free and is released. Any other failure (timeout, dropped connection, 5xx) may have started a paid job, so it is counted and `<key>.unknown` blocks a resubmit until the user deletes it. A completed job whose download link has expired (404 or 410) is dropped and resubmitted on the next run. A poll or download outage that outlasts the retries leaves `<key>.job.json` in place, so the next run resumes that job instead of paying again. A 401, 402 or 403 stops the rest of the batch: every other clip would fail the same way.
+- A clip's file name is a hash of its photo bytes, prompt, duration, resolution and take number. A finished file is never regenerated. The job is written to `<key>.job.json` right after submit, so an interrupted run resumes polling instead of paying again. A submit that fails with a 4xx is free and is released. Any other failure (timeout, dropped connection, 5xx) may have started a paid job, so it is counted and `<key>.unknown` blocks a resubmit until the user deletes it. A poll error of any kind other than a terminal job status (failed, cancelled, expired), including a 404, keeps `<key>.job.json`, so the next run polls that job again instead of paying for a new one. After a job completes, the finished job (with `expires_at`) replaces the file. Only a download of a completed job that has passed `expires_at`, or that returns 404 or 410, counts as expired: the clip was billed, so it stays on the bill, and the file is dropped so the next run makes it again. A download outage that outlasts the retries also keeps the file. A 401, 402 or 403 stops the rest of the batch: every other clip would fail the same way.
 - Show cost and wall time for every run; log every paid call to `media/runs.jsonl`.
 - The key comes from `OPENROUTER_API_KEY` in `.env`. The clients only send it to openrouter.ai.
 
@@ -82,4 +83,5 @@ Still to confirm with the first paid call (these are written as defensive code u
 - librosa's beat tracker on the full spectrum locked onto the off-beat hi-hats of a four-on-the-floor loop, half a beat late. Tracking only the low band fixed it.
 - The tracker's own tempo is rounded to its analysis frames (143.6 for a 140 BPM loop). A line fit through the beat times gives the right number.
 - The independent review found that two byte-identical photos produced duplicate clip keys, which two threads could submit at once, and that stills cached by file stem could send the wrong image. Takes are now counted by photo content, and stills are named by content hash.
+- The PR review found that a 404 while polling was treated as an expired download, which would have paid again for accepted jobs, and that a bad key still fired every submit. Both are fixed and tested.
 - ffmpeg's `-shortest` dropped the last frames of the cut, because the AAC audio ends a few milliseconds early. The video sets the length instead.

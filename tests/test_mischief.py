@@ -16,11 +16,14 @@ PNG = b"\x89PNG\r\n\x1a\nfake"
 
 
 class FakeOpenRouter:
-    def __init__(self, statuses=("in_progress", "completed"), submit_status=200, flaky_polls=0, content=b"MP4DATA"):
+    def __init__(self, statuses=("in_progress", "completed"), submit_status=200, flaky_polls=0, content=b"MP4DATA",
+                 poll_status=503, content_status=200):
         self.calls: list[dict] = []
         self.content = content
         self.submits = 0
         self.statuses = list(statuses)
+        self.poll_status = poll_status
+        self.content_status = content_status
         self.submit_status = submit_status
         self.flaky = flaky_polls
         self.polls = 0
@@ -49,10 +52,12 @@ class FakeOpenRouter:
             def do_GET(self):
                 fake.calls.append({"method": "GET", "path": self.path, "auth": self.headers.get("Authorization")})
                 if "/content" in self.path:
+                    if fake.content_status != 200:
+                        return self._send(fake.content_status, {"error": {"message": "gone"}})
                     return self._send(200, fake.content, "video/mp4")
                 if fake.flaky > 0:
                     fake.flaky -= 1
-                    return self._send(503, {"error": {"message": "busy"}})
+                    return self._send(fake.poll_status, {"error": {"message": "busy"}})
                 status = fake.statuses[min(fake.polls, len(fake.statuses) - 1)]
                 fake.polls += 1
                 job = {"id": "gen-1", "polling_url": "/api/v1/videos/gen-1", "status": status}
@@ -129,6 +134,22 @@ def test_key_is_not_sent_to_other_hosts(fake):
     from beat_cutter.mischief import download
     download({"id": "gen-1", "unsigned_urls": [f"{other.base}/api/v1/videos/gen-1/content"]}, opts)
     assert other.calls[0]["auth"] is None
+
+
+def test_bytes_are_labelled_by_their_real_type():
+    from beat_cutter.mischief import to_image_url
+    assert to_image_url(b"\xff\xd8\xff\xe0jpeg").startswith("data:image/jpeg;base64,")
+    assert to_image_url(b"\x89PNG\r\n\x1a\nrest").startswith("data:image/png;base64,")
+    assert to_image_url(b"RIFF\x00\x00\x00\x00WEBPVP8 ").startswith("data:image/webp;base64,")
+
+
+def test_expired_job_is_not_downloaded(fake):
+    from beat_cutter.mischief import download
+    f = fake()
+    with pytest.raises(MischiefError) as err:
+        download({"id": "gen-1", "expires_at": 1_000_000}, f.opts())
+    assert err.value.status == 410
+    assert not [c for c in f.calls if "/content" in c["path"]]
 
 
 def test_validation_fails_locally():

@@ -80,7 +80,7 @@ beat-cutter music --size pro --prompt "..."          # a full-length song, $0.08
 
 `stills` uses `google/gemini-3-pro-image` with the style in `prompts/style.txt`. Pass `--refs <folder>` to send style reference images along with each prompt, and keep that folder outside the repo if the images are not yours.
 
-`music` uses Google's Lyria 3 on OpenRouter. Name the tempo and ask for the kick from the first bar, so the beat tracker gets a clean grid.
+`music` uses Google's Lyria 3 on OpenRouter. Name the tempo and ask for the kick from the first bar, so the beat tracker gets a clean grid. If the audio arrives without a header, it is wrapped as 48 kHz stereo WAV and its length is checked; if the length is wrong, the command stops, keeps the raw audio, and tells you how to convert it, so you never pay twice.
 
 ## What it costs
 
