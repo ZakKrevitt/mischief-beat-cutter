@@ -256,14 +256,15 @@ def make_clip(job: ClipJob, still: Path, out: Path, bill: "Bill", log: Path) -> 
         if not resumed:
             bill.add(job.estimated_cost_usd)
         raise
+    cost = (finished.get("usage") or {}).get("cost")
+    cost = float(cost) if isinstance(cost, (int, float)) else None
+    if not resumed:
+        # Billed once the job completed: count it before the disk writes, which can fail.
+        bill.add(job.estimated_cost_usd if cost is None else cost)
     tmp = out.with_suffix(".part")
     tmp.write_bytes(video)
     tmp.replace(out)
     pending.unlink(missing_ok=True)
-    cost = (finished.get("usage") or {}).get("cost")
-    cost = float(cost) if isinstance(cost, (int, float)) else None
-    if not resumed:
-        bill.add(job.estimated_cost_usd if cost is None else cost)
     append_log(log, {"kind": "clip", "key": job.key, "photo": job.photo.name, "prompt": job.prompt,
                      "duration": job.duration, "resolution": job.resolution, "job_id": finished.get("id"),
                      "cost_usd": cost, "estimated_cost_usd": job.estimated_cost_usd,
