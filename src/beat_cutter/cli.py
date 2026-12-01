@@ -14,6 +14,7 @@ import argparse
 import json
 import os
 import sys
+import threading
 import time
 from datetime import datetime, timezone
 from pathlib import Path
@@ -29,6 +30,8 @@ REFS_LINE = ("The attached frames are STYLE REFERENCES ONLY: match their ink lin
              "texture and finish. Do not copy their characters, people, places or composition.")
 
 HARD_STOP_USD = 20.0
+# Bad key, no credits, or forbidden: every other clip would fail the same way, so stop early.
+STOP_STATUSES = (401, 402, 403)
 PHOTO_TYPES = {".jpg", ".jpeg", ".png", ".webp"}
 AUDIO_TYPES = {".mp3", ".wav", ".flac", ".ogg", ".m4a", ".aac"}
 
@@ -152,14 +155,23 @@ def cmd_run(args) -> int:
     size = FRAME_SIZES[args.resolution]
     done_count = [len(jobs) - len(todo)]
 
+    stop = threading.Event()  # set on a key or credit error, so the rest of the batch is skipped
+
     def make(job: ClipJob) -> Path:
         out = clip_dir / f"{job.key}.mp4"
         if out.exists():
             return out
+        if stop.is_set():
+            raise MischiefError("skipped: an earlier request was refused (see above)")
         if args.preview:
             render.preview_clip(stills[job.photo], out, job.duration, jobs.index(job), size)
         else:
-            make_clip(job, stills[job.photo], out, budget, args.out / "runs.jsonl")
+            try:
+                make_clip(job, stills[job.photo], out, budget, args.out / "runs.jsonl")
+            except MischiefError as err:
+                if err.status in STOP_STATUSES or "OPENROUTER_API_KEY" in str(err):
+                    stop.set()
+                raise
         done_count[0] += 1
         print(f"  [{done_count[0]}/{len(jobs)}] {job.photo.name}: {job.prompt[:60]}")
         return out

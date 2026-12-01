@@ -116,3 +116,34 @@ def test_unclear_submit_is_counted_and_never_resubmitted(tmp_path, photos, techn
         assert "delete" in capsys.readouterr().err
     finally:
         fake.server.shutdown()
+
+
+@needs_ffmpeg
+def test_bad_key_stops_the_batch_early(tmp_path, photos, techno_track, clip_bytes, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+    fake = FakeOpenRouter(submit_status=401, content=clip_bytes)
+    monkeypatch.setattr(cli, "ClientOptions", fake.opts)
+    try:
+        assert run(tmp_path, photos, techno_track, "--concurrency", "1") == 1
+        assert fake.submits == 0 and len([c for c in fake.calls if c["method"] == "POST"]) == 1
+        assert "skipped" in capsys.readouterr().err
+        assert not list((tmp_path / "media/clips").glob("*.unknown"))  # a 401 is a clear, free rejection
+    finally:
+        fake.server.shutdown()
+
+
+@needs_ffmpeg
+def test_poll_outage_keeps_the_job_for_the_next_run(tmp_path, photos, techno_track, clip_bytes, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr("beat_cutter.mischief.time.sleep", lambda s: None)
+    fake = FakeOpenRouter(content=clip_bytes, flaky_polls=1000)  # polling is down
+    monkeypatch.setattr(cli, "ClientOptions", fake.opts)
+    try:
+        assert run(tmp_path, photos, techno_track) == 1
+        assert fake.submits == 4
+        assert len(list((tmp_path / "media/clips").glob("*.job.json"))) == 4  # resumable, not resubmitted
+        fake.flaky = 0  # polling is back
+        assert run(tmp_path, photos, techno_track) == 0
+        assert fake.submits == 4
+    finally:
+        fake.server.shutdown()
