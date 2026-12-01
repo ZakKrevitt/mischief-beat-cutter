@@ -22,7 +22,7 @@ from pathlib import Path
 from . import beats as beatlib
 from . import render
 from .mischief import FRAME_SIZES, ClientOptions, MischiefError, download, map_with_concurrency, poll, submit
-from .music import MUSIC_PRICE_USD, NoAudioError, PcmLengthError, generate_track
+from .music import MUSIC_PRICE_USD, NoAudioError, PcmLengthError, generate_track, not_sent
 from .plan import ClipJob, file_digest, plan_clips, plan_cut
 from .stills import IMAGE_MODEL, IMAGE_PRICE_USD, generate_still, read_scenes
 
@@ -214,6 +214,9 @@ def make_clip(job: ClipJob, still: Path, out: Path, bill: "Bill", log: Path) -> 
     interrupted run resumes polling on the next start instead of paying again."""
     pending = out.with_suffix(".job.json")
     opts = ClientOptions()
+    if not (opts.api_key or os.environ.get("OPENROUTER_API_KEY")):
+        # Checked here, not left to submit(): without it the clip would be marked as possibly billed and blocked.
+        raise not_sent("OPENROUTER_API_KEY is not set. Copy .env.example to .env and add your key.")
     started = time.monotonic()
     if pending.exists():
         job_obj = json.loads(pending.read_text())  # paid for in an earlier run: not added to this run's bill
@@ -284,7 +287,10 @@ def make_clip(job: ClipJob, still: Path, out: Path, bill: "Bill", log: Path) -> 
 def log_failed(log: Path, kind: str, estimate_usd: float, err: BaseException, possibly_billed: bool | None = None,
                cost_usd: float | None = None, **extra) -> None:
     """Every paid call that failed still gets a line in runs.jsonl. possibly_billed is false only for
-    a clear 4xx refusal (or a clip job that ended failed, cancelled or expired)."""
+    a clear 4xx refusal (or a clip job that ended failed, cancelled or expired). An error raised
+    before anything was sent (no key, empty prompt) is not a paid call and gets no line."""
+    if getattr(err, "sent", True) is False:
+        return
     if possibly_billed is None:
         status = getattr(err, "status", None)
         possibly_billed = not (status is not None and 400 <= status < 500)

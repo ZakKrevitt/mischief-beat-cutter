@@ -301,3 +301,23 @@ def test_a_text_only_music_reply_is_logged_and_not_retried(tmp_path, monkeypatch
     [line] = read_log(tmp_path / "media/runs.jsonl")
     assert line["kind"] == "music" and line["possibly_billed"] is True and line["cost_usd"] == 0.04
     assert line["text"] == "<instrumental>" and line["stream_shapes"]
+
+
+@needs_ffmpeg
+def test_errors_before_any_request_are_not_logged_as_paid(tmp_path, photos, techno_track, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
+    log = tmp_path / "media/runs.jsonl"
+    assert cli.main(["music", "--prompt", "130 BPM techno, kick from bar one"]) == 1
+    assert cli.main(["music", "--prompt", "   "]) == 1
+    scenes = tmp_path / "scenes.txt"
+    scenes.write_text("a glass greenhouse at dawn\n")
+    style = tmp_path / "style.txt"
+    style.write_text("Flat poster. {scene}\n")
+    assert cli.main(["stills", "--scenes", str(scenes), "--style", str(style), "--out", str(tmp_path / "media/stills")]) == 1
+    assert not log.exists()  # nothing was sent, so nothing was paid or logged
+    # A clip run with no key: no line, no estimate on the bill, and no .unknown blocking the clips later.
+    assert run(tmp_path, photos, techno_track) == 1
+    assert not list((tmp_path / "media").rglob("*.unknown"))
+    assert not (tmp_path / "media/runs.jsonl").exists()
+    assert "OPENROUTER_API_KEY is not set" in capsys.readouterr().err
