@@ -255,8 +255,10 @@ def make_clip(job: ClipJob, still: Path, out: Path, bill: "Bill", log: Path) -> 
     try:
         video = download(finished, opts)
     except MischiefError as err:
-        if err.status in (404, 410):
-            # Completed and billed, but the link expired (24 h): the clip is gone for good.
+        if err.status == 410:
+            # Completed and billed, but the link expired (24 h): the clip is gone for good. download() also
+            # raises 410 itself once expires_at has passed. A 404 alone can be brief, so it falls through and
+            # keeps the job file: dropping it would pay for a clip a later run can still download.
             pending.unlink(missing_ok=True)
             if not resumed:
                 bill.add(job.estimated_cost_usd)
