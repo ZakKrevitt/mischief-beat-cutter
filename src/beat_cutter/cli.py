@@ -238,7 +238,12 @@ def make_clip(job: ClipJob, still: Path, out: Path, bill: "Bill", log: Path) -> 
         if not resumed:
             bill.add(job.estimated_cost_usd)
         raise
-    pending.write_text(json.dumps(finished))  # keeps expires_at and the cost for a resumed download
+    try:
+        pending.write_text(json.dumps(finished))  # keeps expires_at and the cost for a resumed download
+    except Exception:  # a full disk: completed and billed, and the next run resumes it without adding it
+        if not resumed:
+            bill.add(job.estimated_cost_usd)
+        raise
     try:
         video = download(finished, opts)
     except MischiefError as err:
