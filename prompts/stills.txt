@@ -1,0 +1,14 @@
+# One scene per paragraph. Each fills {scene} in prompts/style.txt.
+# The demo: the orchard robots throw a techno night in the packing barn.
+
+Wide shot inside the orchard's wooden packing barn at night, turned into a techno party. The three robots dance between stacks of orange crates while thin green laser beams cut through low fog. String lights sag from the rafters and one warm shaft of light falls from the open door onto the cobalt floor. A goat dances on its hind legs.
+
+The huge robot is the DJ: oversized headphones on its lumpy riveted head, its jaw grinning open to show every tooth, both padded hands working a mixer built from an old solar panel resting on orange crates. Wires spill from its neck. Sparkle glint on a headphone.
+
+The short robot in the straw hat mid-dance with arms up, gold teeth flashing, under a disco ball made of plums that throws small salmon light spots across the crates. Chickens in tiny sunglasses bob at its feet.
+
+A goat standing on top of a tall speaker stack built from crates, chewing calmly, while the bass shakes oranges off the crates below, drawn in mid-air.
+
+The thin robot at the top of a ladder aiming a fog machine with its nozzle nose and a spotlight at the dance floor, eyes going wide at how much fog it made.
+
+Outside the barn at night: the wind turbine silhouetted against a pale moon with a soft halo, light and lasers spilling from the barn doorway across the dark orchard rows, the water channel reflecting the colours.

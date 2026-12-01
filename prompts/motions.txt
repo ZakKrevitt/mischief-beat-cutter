@@ -1,0 +1,11 @@
+# One motion prompt per line. mischief requires a prompt for every clip.
+# The cutter spreads these across the photos so neighbouring clips move differently.
+# Describe the camera move and what moves, not what the image already shows.
+Fast push in toward the centre while the lights pulse; hand-drawn look stays consistent.
+Handheld camera bouncing to the beat as everyone jumps.
+Quick orbit to the right around the subject.
+Whip pan left with motion blur, then settle on the subject.
+Slow pull back revealing the whole room.
+Crash zoom into the subject's face.
+Tilt up from the floor to the lights and lasers.
+Low camera drifts through the dancers, legs passing close to the lens.

@@ -1,0 +1,27 @@
+[project]
+name = "mischief-beat-cutter"
+version = "0.1.0"
+description = "A track plus a folder of photos in, a music video cut to the beat out, made with tbc/mischief-1 on OpenRouter"
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.10"
+dependencies = [
+  "librosa>=0.10",
+  "numpy>=1.24",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8"]
+
+[project.scripts]
+beat-cutter = "beat_cutter.cli:main"
+
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

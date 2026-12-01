@@ -1,0 +1,85 @@
+"""The paid path of `beat-cutter run`, against a fake OpenRouter on localhost. Nothing is billed."""
+
+from __future__ import annotations
+
+import json
+import subprocess
+
+import pytest
+
+from beat_cutter import cli
+from conftest import needs_ffmpeg
+from test_mischief import FakeOpenRouter
+
+
+@pytest.fixture
+def clip_bytes(tmp_path):
+    """A real 3 s, 16 fps, 832x480 MP4, shaped like a mischief clip."""
+    out = tmp_path / "clip.mp4"
+    subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "testsrc2=size=832x480:rate=16",
+                    "-t", "3.06", "-pix_fmt", "yuv420p", str(out)], check=True)
+    return out.read_bytes()
+
+
+def run(tmp_path, photos, track, *extra):
+    motions = tmp_path / "motions.txt"
+    motions.write_text("push in\npull back\n")
+    return cli.main(["run", "--photos", str(photos), "--track", str(track), "--motions", str(motions),
+                     "--clips", "4", "--length", "8", "--out", str(tmp_path / "media"), *extra])
+
+
+@needs_ffmpeg
+def test_paid_run_makes_clips_logs_cost_and_never_pays_twice(tmp_path, photos, techno_track, clip_bytes, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+    fake = FakeOpenRouter(content=clip_bytes)
+    monkeypatch.setattr(cli, "ClientOptions", fake.opts)
+    try:
+        assert run(tmp_path, photos, techno_track) == 0
+        assert fake.submits == 4
+        out = capsys.readouterr().out
+        assert "bill: $0.060 this run, 4 new clips" in out
+        log = [json.loads(line) for line in (tmp_path / "media/runs.jsonl").read_text().splitlines()]
+        assert len(log) == 4 and all(e["cost_usd"] == 0.015 for e in log)
+        assert (tmp_path / "media/cut.mp4").exists()
+        body = next(c["body"] for c in fake.calls if c["method"] == "POST")
+        assert body["prompt"] in ("push in", "pull back") and body["duration"] == 3 and body["resolution"] == "480p"
+
+        # Second run: every clip is cached, so nothing is submitted or billed.
+        assert run(tmp_path, photos, techno_track) == 0
+        assert fake.submits == 4
+        assert "bill: $0.000" in capsys.readouterr().out
+    finally:
+        fake.server.shutdown()
+
+
+@needs_ffmpeg
+def test_interrupted_job_is_resumed_not_resubmitted(tmp_path, photos, techno_track, clip_bytes, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    fake = FakeOpenRouter(content=clip_bytes)
+    monkeypatch.setattr(cli, "ClientOptions", fake.opts)
+    try:
+        # Pretend an earlier run submitted every clip and then died before downloading.
+        from beat_cutter.plan import plan_clips
+        clips = tmp_path / "media/clips"
+        clips.mkdir(parents=True)
+        for job in plan_clips(sorted(photos.iterdir()), ["push in", "pull back"], 4):
+            (clips / f"{job.key}.job.json").write_text(json.dumps({"id": "gen-1", "polling_url": "/api/v1/videos/gen-1", "status": "pending"}))
+        assert run(tmp_path, photos, techno_track) == 0
+        assert fake.submits == 0
+        assert not list(clips.glob("*.job.json"))
+    finally:
+        fake.server.shutdown()
+
+
+@needs_ffmpeg
+def test_failed_clips_are_released_and_reported(tmp_path, photos, techno_track, clip_bytes, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+    fake = FakeOpenRouter(statuses=("failed",), content=clip_bytes)
+    monkeypatch.setattr(cli, "ClientOptions", fake.opts)
+    try:
+        assert run(tmp_path, photos, techno_track) == 1
+        err = capsys.readouterr().err
+        assert "provider error" in err and "No clips were made" in err
+        assert not list((tmp_path / "media/clips").glob("*.job.json"))  # next run submits fresh jobs
+    finally:
+        fake.server.shutdown()

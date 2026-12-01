@@ -1,0 +1,198 @@
+"""The client against a fake OpenRouter on localhost. Nothing is billed."""
+
+from __future__ import annotations
+
+import json
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+import pytest
+
+from beat_cutter.mischief import (
+    Budget, ClientOptions, MischiefError, estimate_cost_usd, generate, map_with_concurrency, submit, validate_request,
+)
+
+PNG = b"\x89PNG\r\n\x1a\nfake"
+
+
+class FakeOpenRouter:
+    def __init__(self, statuses=("in_progress", "completed"), submit_status=200, flaky_polls=0, content=b"MP4DATA"):
+        self.calls: list[dict] = []
+        self.content = content
+        self.submits = 0
+        self.statuses = list(statuses)
+        self.submit_status = submit_status
+        self.flaky = flaky_polls
+        self.polls = 0
+        fake = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, *a):
+                pass
+
+            def _send(self, code, body, ctype="application/json"):
+                data = body if isinstance(body, bytes) else json.dumps(body).encode()
+                self.send_response(code)
+                self.send_header("Content-Type", ctype)
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+
+            def do_POST(self):
+                body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                fake.calls.append({"method": "POST", "path": self.path, "auth": self.headers.get("Authorization"), "body": body})
+                if fake.submit_status != 200:
+                    return self._send(fake.submit_status, {"error": {"message": "prompt is required"}})
+                fake.submits += 1
+                self._send(200, {"id": "gen-1", "polling_url": "/api/v1/videos/gen-1", "status": "pending"})
+
+            def do_GET(self):
+                fake.calls.append({"method": "GET", "path": self.path, "auth": self.headers.get("Authorization")})
+                if "/content" in self.path:
+                    return self._send(200, fake.content, "video/mp4")
+                if fake.flaky > 0:
+                    fake.flaky -= 1
+                    return self._send(503, {"error": {"message": "busy"}})
+                status = fake.statuses[min(fake.polls, len(fake.statuses) - 1)]
+                fake.polls += 1
+                job = {"id": "gen-1", "polling_url": "/api/v1/videos/gen-1", "status": status}
+                if status == "completed":
+                    job.update(unsigned_urls=[f"{fake.base}/api/v1/videos/gen-1/content?index=0"], usage={"cost": 0.015})
+                if status == "failed":
+                    job["error"] = "provider error"
+                self._send(200, job)
+
+        self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.base = f"http://127.0.0.1:{self.server.server_address[1]}"
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+
+    def opts(self):
+        return ClientOptions(api_key="test-key", base_url=self.base, poll_interval_s=0.001)
+
+
+@pytest.fixture
+def fake():
+    servers = []
+
+    def make(**kw):
+        f = FakeOpenRouter(**kw)
+        servers.append(f)
+        return f
+
+    yield make
+    for f in servers:
+        f.server.shutdown()
+
+
+def test_generate_submits_polls_downloads_and_reports_cost(fake):
+    f = fake()
+    result = generate(PNG, "fast push in", 3, "480p", opts=f.opts())
+    assert result.video == b"MP4DATA"
+    assert result.cost_usd == 0.015
+    assert result.estimated_cost_usd == 0.015
+    body = f.calls[0]["body"]
+    assert body["model"] == "tbc/mischief-1"
+    assert body["aspect_ratio"] == "16:9"
+    assert body["prompt"] == "fast push in"
+    assert body["frame_images"][0]["frame_type"] == "first_frame"
+    assert body["frame_images"][0]["image_url"]["url"].startswith("data:image/png;base64,")
+    assert "seed" not in body
+    assert all(c["auth"] == "Bearer test-key" for c in f.calls)
+
+
+def test_failed_job_raises_with_job(fake):
+    f = fake(statuses=("failed",))
+    with pytest.raises(MischiefError) as err:
+        generate(PNG, "push in", opts=f.opts())
+    assert err.value.job["status"] == "failed"
+    assert "provider error" in str(err.value)
+
+
+def test_submit_is_never_retried(fake):
+    f = fake(submit_status=500)
+    with pytest.raises(MischiefError) as err:
+        submit(PNG, "push in", opts=f.opts())
+    assert err.value.status == 500
+    assert len([c for c in f.calls if c["method"] == "POST"]) == 1
+
+
+def test_polls_are_retried_on_503(fake, monkeypatch):
+    monkeypatch.setattr("beat_cutter.mischief.time.sleep", lambda s: None)
+    f = fake(flaky_polls=2)
+    assert generate(PNG, "push in", opts=f.opts()).video == b"MP4DATA"
+
+
+def test_key_is_not_sent_to_other_hosts(fake):
+    f = fake()
+    other = fake()  # a different origin plays the third-party download host
+    opts = f.opts()
+    from beat_cutter.mischief import download
+    download({"id": "gen-1", "unsigned_urls": [f"{other.base}/api/v1/videos/gen-1/content"]}, opts)
+    assert other.calls[0]["auth"] is None
+
+
+def test_validation_fails_locally():
+    with pytest.raises(MischiefError, match="prompt"):
+        validate_request(PNG, "")
+    with pytest.raises(MischiefError, match="duration"):
+        validate_request(PNG, "x", duration=4)
+    with pytest.raises(MischiefError, match="resolution"):
+        validate_request(PNG, "x", resolution="1080p")
+    with pytest.raises(MischiefError, match="start image"):
+        validate_request(b"", "x")
+
+
+def test_missing_key_is_a_clear_error(monkeypatch):
+    monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
+    with pytest.raises(MischiefError, match="OPENROUTER_API_KEY"):
+        submit(PNG, "push in")
+
+
+def test_prices():
+    assert estimate_cost_usd(3, "480p") == 0.015
+    assert estimate_cost_usd(5, "720p") == 0.05
+
+
+def test_budget_confirms_once_and_hard_stops():
+    asked = []
+    b = Budget(confirm_above_usd=5, hard_stop_usd=20, confirm=lambda usd: asked.append(usd) or True)
+    b.approve(4.0)
+    assert asked == []
+    b.approve(6.0)
+    assert asked == [6.0]
+    with pytest.raises(MischiefError, match="hard stop"):
+        b.approve(21.0)
+    holds = [b.reserve(6.0) for _ in range(3)]
+    with pytest.raises(MischiefError, match="hard stop"):
+        b.reserve(6.0)
+    holds[0].settle(0.5)
+    holds[1].release()  # a failed clip does not count
+    holds[1].settle(6.0)  # closing twice does nothing
+    holds[2].settle(None)  # no cost reported: the estimate stands
+    assert b.spent_usd == 6.5
+
+
+def test_reserve_will_not_cross_the_confirm_line_without_approve():
+    b = Budget(confirm_above_usd=5)
+    for _ in range(5):
+        b.reserve(1.0).settle(1.0)
+    with pytest.raises(MischiefError, match="approve"):
+        b.reserve(1.0)
+
+
+def test_budget_refuses_unconfirmed_spend():
+    with pytest.raises(MischiefError, match="not confirmed"):
+        Budget(confirm=lambda usd: False).approve(6.0)
+    with pytest.raises(MischiefError, match="not confirmed"):
+        Budget().approve(6.0)
+
+
+def test_map_with_concurrency_keeps_order_and_errors():
+    def fn(x):
+        if x == 2:
+            raise ValueError("boom")
+        return x * 10
+
+    out = map_with_concurrency([1, 2, 3], 3, fn)
+    assert out[0] == 10 and out[2] == 30
+    assert isinstance(out[1], ValueError)
