@@ -15,7 +15,7 @@ sets the grid), pick a window of whole bars, plan N clips across the photos with
 motion prompts, make them with at most 3 in flight, then cut them with ffmpeg so every
 cut lands on a beat: round each cut time to the output frame grid and trim each segment
 to an exact frame count, so the edit never drifts. Mux the track's window underneath.
-Show the cost and wall time of every run. Estimate the batch first, ask above $5, stop
-hard at $20. Never retry a submit automatically: each submit is a paid generation.
+Show the cost and wall time of every run. Never retry a submit automatically: each
+submit is a paid generation.
 Cache finished clips by a hash of photo, prompt and settings so a rerun never pays twice.
 ```

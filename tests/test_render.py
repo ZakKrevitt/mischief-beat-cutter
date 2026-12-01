@@ -47,15 +47,3 @@ def test_dry_run_prints_cost_and_makes_nothing(tmp_path, techno_track, photos, m
     text = capsys.readouterr().out
     assert "40 to make, estimated $0.600" in text
     assert not list((out / "clips").glob("*.mp4"))
-
-
-@needs_ffmpeg
-def test_paid_run_over_budget_stops_before_spending(tmp_path, techno_track, photos, monkeypatch, capsys):
-    monkeypatch.chdir(tmp_path)
-    monkeypatch.setenv("OPENROUTER_API_KEY", "not-a-real-key")
-    motions = tmp_path / "motions.txt"
-    motions.write_text("push in\n")
-    code = main(["run", "--photos", str(photos), "--track", str(techno_track), "--motions", str(motions),
-                 "--clips", "40", "--duration", "5", "--resolution", "720p", "--max-usd", "1", "--out", str(tmp_path / "m")])
-    assert code == 1
-    assert "hard stop" in capsys.readouterr().err
