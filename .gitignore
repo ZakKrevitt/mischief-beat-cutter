@@ -5,9 +5,7 @@ __pycache__/
 *.egg-info/
 .venv/
 .pytest_cache/
-media/clips/*.job.json
-media/clips/*.part
-media/clips/*.unknown
+media/clips/
 media/preview-clips/
 media/stills/
 media/cut-preview.*
