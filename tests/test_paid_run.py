@@ -259,6 +259,22 @@ def test_expired_download_is_counted_and_dropped(tmp_path, photos, techno_track,
         fake.server.shutdown()
 
 
+@needs_ffmpeg
+def test_a_brief_404_on_download_keeps_the_job_and_never_resubmits(tmp_path, photos, techno_track, clip_bytes, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    fake = FakeOpenRouter(content=clip_bytes, content_status=404)
+    monkeypatch.setattr(cli, "ClientOptions", fake.opts)
+    try:
+        assert run(tmp_path, photos, techno_track) == 1
+        assert fake.submits == 4
+        assert len(list((tmp_path / "media/clips").glob("*.job.json"))) == 4  # still resumable
+        fake.content_status = 200
+        assert run(tmp_path, photos, techno_track) == 0
+        assert fake.submits == 4  # downloaded from the same jobs, not paid again
+    finally:
+        fake.server.shutdown()
+
+
 def read_log(path):
     return [json.loads(line) for line in path.read_text().splitlines()] if path.exists() else []
 
