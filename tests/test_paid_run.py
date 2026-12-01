@@ -257,3 +257,47 @@ def test_expired_download_is_counted_and_dropped(tmp_path, photos, techno_track,
         assert not list((tmp_path / "media/clips").glob("*.job.json"))  # next run makes them again
     finally:
         fake.server.shutdown()
+
+
+def read_log(path):
+    return [json.loads(line) for line in path.read_text().splitlines()] if path.exists() else []
+
+
+@needs_ffmpeg
+def test_failed_clips_get_log_lines_marked_by_whether_they_may_be_billed(tmp_path, photos, techno_track, clip_bytes, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    fake = FakeOpenRouter(statuses=("failed",), content=clip_bytes)
+    monkeypatch.setattr(cli, "ClientOptions", fake.opts)
+    try:
+        assert run(tmp_path, photos, techno_track) == 1
+        failed = [e for e in read_log(tmp_path / "media/runs.jsonl") if e.get("status") == "failed"]
+        assert len(failed) == 4 and all(e["kind"] == "clip" and e["possibly_billed"] is False for e in failed)
+    finally:
+        fake.server.shutdown()
+
+    monkeypatch.setattr(cli, "submit", lambda *a, **k: (_ for _ in ()).throw(TimeoutError("read timed out")))
+    for p in (tmp_path / "media/clips").glob("*"):
+        p.unlink()
+    (tmp_path / "media/runs.jsonl").unlink()
+    assert run(tmp_path, photos, techno_track) == 1
+    failed = [e for e in read_log(tmp_path / "media/runs.jsonl") if e.get("status") == "failed"]
+    assert len(failed) == 4 and all(e["possibly_billed"] is True for e in failed)
+
+
+def test_a_text_only_music_reply_is_logged_and_not_retried(tmp_path, monkeypatch, capsys):
+    from beat_cutter.music import NoAudioError
+    monkeypatch.chdir(tmp_path)
+    calls = []
+
+    def text_only(*a, **k):
+        calls.append(1)
+        raise NoAudioError("The music model sent no audio, only the text '<instrumental>'.", text="<instrumental>",
+                           cost_usd=0.04, shapes=["{choices:[{delta:{content:str}}]}"])
+
+    monkeypatch.setattr(cli, "generate_track", text_only)
+    assert cli.main(["music", "--prompt", "130 BPM techno, kick from bar one"]) == 1
+    assert len(calls) == 1
+    assert "Run the same command again" in capsys.readouterr().err
+    [line] = read_log(tmp_path / "media/runs.jsonl")
+    assert line["kind"] == "music" and line["possibly_billed"] is True and line["cost_usd"] == 0.04
+    assert line["text"] == "<instrumental>" and line["stream_shapes"]

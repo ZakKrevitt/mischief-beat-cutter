@@ -22,7 +22,7 @@ from pathlib import Path
 from . import beats as beatlib
 from . import render
 from .mischief import FRAME_SIZES, ClientOptions, MischiefError, download, map_with_concurrency, poll, submit
-from .music import MUSIC_PRICE_USD, PcmLengthError, generate_track
+from .music import MUSIC_PRICE_USD, NoAudioError, PcmLengthError, generate_track
 from .plan import ClipJob, file_digest, plan_clips, plan_cut
 from .stills import IMAGE_MODEL, IMAGE_PRICE_USD, generate_still, read_scenes
 
@@ -163,7 +163,11 @@ def cmd_run(args) -> int:
         else:
             try:
                 make_clip(job, stills[job.photo], out, bill, args.out / "runs.jsonl")
-            except MischiefError as err:
+            except Exception as err:
+                log_failed(args.out / "runs.jsonl", "clip", job.estimated_cost_usd, err, clip_possibly_billed(err),
+                           key=job.key, photo=job.photo.name, prompt=job.prompt)
+                if not isinstance(err, MischiefError):
+                    raise
                 if err.status in STOP_STATUSES or "OPENROUTER_API_KEY" in str(err):
                     stop.set()
                 raise
@@ -220,6 +224,7 @@ def make_clip(job: ClipJob, still: Path, out: Path, bill: "Bill", log: Path) -> 
             job_obj = submit(still, job.prompt, job.duration, job.resolution, opts=opts)
         except MischiefError as err:
             if err.status is not None and 400 <= err.status < 500:
+                err.submit_refused = True
                 raise  # rejected at submit: free
             unclear(out, bill, job.estimated_cost_usd, err)
         except Exception as err:  # noqa: BLE001 - timeout or dropped connection
@@ -276,13 +281,33 @@ def make_clip(job: ClipJob, still: Path, out: Path, bill: "Bill", log: Path) -> 
                      "wall_time_s": round(time.monotonic() - started, 1)})
 
 
+def log_failed(log: Path, kind: str, estimate_usd: float, err: BaseException, possibly_billed: bool | None = None,
+               cost_usd: float | None = None, **extra) -> None:
+    """Every paid call that failed still gets a line in runs.jsonl. possibly_billed is false only for
+    a clear 4xx refusal (or a clip job that ended failed, cancelled or expired)."""
+    if possibly_billed is None:
+        status = getattr(err, "status", None)
+        possibly_billed = not (status is not None and 400 <= status < 500)
+    append_log(log, {"kind": kind, "status": "failed", "possibly_billed": possibly_billed, "cost_usd": cost_usd,
+                     "estimated_cost_usd": estimate_usd, "error": str(err)[:300], **extra})
+
+
+def clip_possibly_billed(err: BaseException) -> bool:
+    """Free only when the submit was clearly refused or the job ended failed, cancelled or expired."""
+    if getattr(err, "submit_refused", False):
+        return False
+    job = getattr(err, "job", None)
+    return not (isinstance(job, dict) and job.get("status") in ("failed", "cancelled", "expired"))
+
+
 def unclear(out: Path, bill: "Bill", estimate_usd: float, err: Exception) -> None:
     """A submit that failed without a clear rejection may still have started a paid job.
     Count it, and block automatic resubmits of this clip until the user checks."""
     bill.add(estimate_usd)
     out.with_suffix(".unknown").write_text(f"{type(err).__name__}: {err}\n")
-    raise MischiefError(f"Submit for {out.stem} failed without a clear answer ({err}). It may have been charged; "
-                        f"this clip will not be resubmitted until you delete {out.with_suffix('.unknown')}.")
+    e = MischiefError(f"Submit for {out.stem} failed without a clear answer ({err}). It may have been charged; "
+                      f"this clip will not be resubmitted until you delete {out.with_suffix('.unknown')}.")
+    raise e
 
 
 def cmd_music(args) -> int:
@@ -300,6 +325,15 @@ def cmd_music(args) -> int:
                                               "estimated_cost_usd": MUSIC_PRICE_USD[args.size], "note": "length check failed"})
         raise MischiefError(f"{err} The paid audio is saved as {raw}. Convert it with the right reading, for example: "
                             f"ffmpeg -f s16le -ar 24000 -ac 1 -i {raw} {args.out.with_suffix('.wav')}") from None
+    except NoAudioError as err:
+        # Not retried: the call may have been billed. Running the command again is the retry.
+        log_failed(Path("media/runs.jsonl"), "music", MUSIC_PRICE_USD[args.size], err, True,
+                   cost_usd=err.cost_usd, text=err.text[:200], stream_shapes=err.shapes[:12])
+        raise MischiefError(f"{err} It may have been billed (about ${MUSIC_PRICE_USD[args.size]:.2f}, logged in "
+                            "media/runs.jsonl). Run the same command again to ask once more.") from None
+    except Exception as err:
+        log_failed(Path("media/runs.jsonl"), "music", MUSIC_PRICE_USD[args.size], err)
+        raise
     out = args.out.with_suffix(f".{track.ext}")
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_bytes(track.audio)
@@ -337,7 +371,11 @@ def cmd_stills(args) -> int:
         return 0
     bill = Bill()
     for i, prompt in todo:
-        still = generate_still(prompt, refs, args.model)
+        try:
+            still = generate_still(prompt, refs, args.model)
+        except Exception as err:
+            log_failed(Path("media/runs.jsonl"), "still", IMAGE_PRICE_USD, err, file=f"still-{i:02d}.jpg")
+            raise
         bill.add(IMAGE_PRICE_USD if still.cost_usd is None else still.cost_usd)
         raw = args.out / f".still-{i:02d}.{still.ext}"
         raw.write_bytes(still.image)
