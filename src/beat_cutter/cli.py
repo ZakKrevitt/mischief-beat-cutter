@@ -177,6 +177,9 @@ def cmd_run(args) -> int:
     for job, err in failed:
         print(f"  failed: {job.photo.name} / {job.prompt[:50]}: {err}", file=sys.stderr)
     if not made:
+        if bill.total_usd:
+            print(f"bill: ${bill.total_usd:.3f} this run (clips that may have been charged), "
+                  f"wall time {time.monotonic() - started:.0f} s")
         raise RuntimeError("No clips were made, so there is nothing to cut.")
     if failed:
         print(f"{len(failed)} clips failed; cutting with the {len(made)} that worked. Run again to retry the rest.")
@@ -227,6 +230,8 @@ def make_clip(job: ClipJob, still: Path, out: Path, bill: "Bill", log: Path) -> 
     except MischiefError as err:
         if err.job and err.job.get("status") in ("failed", "cancelled", "expired"):
             pending.unlink(missing_ok=True)  # terminal, not billed: the next run submits a fresh job
+        elif not resumed:
+            bill.add(job.estimated_cost_usd)  # may finish and bill; counted here, not again on resume
         # Anything else (404, 5xx, timeout) keeps the job file: the next run polls again.
         raise
     pending.write_text(json.dumps(finished))  # keeps expires_at and the cost for a resumed download
@@ -240,6 +245,8 @@ def make_clip(job: ClipJob, still: Path, out: Path, bill: "Bill", log: Path) -> 
                 bill.add(job.estimated_cost_usd)
             raise MischiefError(f"{out.stem} finished but its download link expired; the next run makes it again "
                                 "as a new paid clip.", status=err.status) from err
+        if not resumed:
+            bill.add(job.estimated_cost_usd)  # completed and billed; the next run downloads it without adding it again
         raise
     tmp = out.with_suffix(".part")
     tmp.write_bytes(video)

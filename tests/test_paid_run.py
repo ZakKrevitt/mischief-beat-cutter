@@ -98,7 +98,7 @@ def test_unclear_submit_is_counted_and_never_resubmitted(tmp_path, photos, techn
     try:
         assert run(tmp_path, photos, techno_track) == 1
         out = capsys.readouterr()
-        assert "may have been charged" in out.err and "bill: $" not in out.out
+        assert "may have been charged" in out.err and "bill: $0.060 this run" in out.out
         markers = list((tmp_path / "media/clips").glob("*.unknown"))
         assert len(markers) == 4
         monkeypatch.undo()
@@ -108,6 +108,23 @@ def test_unclear_submit_is_counted_and_never_resubmitted(tmp_path, photos, techn
         assert run(tmp_path, photos, techno_track) == 1
         assert fake.submits == 0
         assert "delete" in capsys.readouterr().err
+    finally:
+        fake.server.shutdown()
+
+
+@needs_ffmpeg
+def test_a_failed_download_after_completion_is_on_the_bill_once(tmp_path, photos, techno_track, clip_bytes, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+    fake = FakeOpenRouter(content=clip_bytes, content_status=500)
+    monkeypatch.setattr(cli, "ClientOptions", fake.opts)
+    try:
+        assert run(tmp_path, photos, techno_track) == 1
+        assert "bill: $0.060 this run" in capsys.readouterr().out  # completed jobs were billed
+        assert len(list((tmp_path / "media/clips").glob("*.job.json"))) == 4
+        fake.content_status = 200
+        assert run(tmp_path, photos, techno_track) == 0
+        assert fake.submits == 4, "the next run resumes, never resubmits"
+        assert "bill: $0.000 this run" in capsys.readouterr().out  # not counted twice
     finally:
         fake.server.shutdown()
 
