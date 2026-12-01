@@ -94,7 +94,7 @@ beat-cutter music --size pro --prompt "..."          # a full-length song, $0.08
 | Cut | `media/cut.mp4`: 29.7 s, 40 segments, every clip used once |
 | Log | `media/runs.jsonl` has the cost and wall time of every call |
 
-All 40 clips came back usable. The barn dance, the drum, the goats and the turbine move best. The crowd at the bonfire reads as human figures more than robots, and the sparking face is darker than the rest of the set.
+All 40 clips came back and all 40 are in the cut. The barn dance, the drum, the goats and the turbine move best. The crowd at the bonfire reads as human figures more than robots, and the sparking face is darker than the rest of the set.
 
 ## What it costs
 
