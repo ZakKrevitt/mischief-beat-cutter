@@ -1,0 +1,12 @@
+# One motion prompt per line. mischief requires a prompt for every clip.
+# The cutter spreads these across the photos so neighbouring clips move differently.
+# Describe the camera move and what moves, not what the image already shows.
+# These are written to fit any photo; make them specific to yours for better clips.
+Fast push in toward the centre of the frame, everything in it moving with energy.
+Handheld camera bouncing to a steady beat.
+Quick orbit to the right around the main subject.
+Whip pan left with motion blur, then settle on the main subject.
+Slow pull back revealing the whole scene.
+Crash zoom into the main subject.
+Tilt up from the ground to the top of the frame.
+Low camera glides forward, things passing close to the lens.

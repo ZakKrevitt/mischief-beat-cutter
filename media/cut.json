@@ -1,0 +1,330 @@
+{
+  "track": "track.mp3",
+  "bpm": 129.16,
+  "window": [
+    0.07,
+    29.78
+  ],
+  "segments": [
+    {
+      "start": 0.0,
+      "end": 0.859,
+      "photo": "beat-mono-6.png",
+      "prompt": "Crash zoom into the main subject.",
+      "clip": "0d632713f2d2a92d.mp4",
+      "offset": 0.4
+    },
+    {
+      "start": 0.859,
+      "end": 1.776,
+      "photo": "beat-mono-1.png",
+      "prompt": "Quick orbit to the right around the main subject.",
+      "clip": "fd00708294e3b6b1.mp4",
+      "offset": 0.4
+    },
+    {
+      "start": 1.776,
+      "end": 2.705,
+      "photo": "beat-mono-6.png",
+      "prompt": "Quick orbit to the right around the main subject.",
+      "clip": "859978c02b62c122.mp4",
+      "offset": 0.4
+    },
+    {
+      "start": 2.705,
+      "end": 3.622,
+      "photo": "beat-mono-2.png",
+      "prompt": "Slow pull back revealing the whole scene.",
+      "clip": "6cc6f1210c0b91f9.mp4",
+      "offset": 0.4
+    },
+    {
+      "start": 3.622,
+      "end": 4.551,
+      "photo": "beat-mono-4.png",
+      "prompt": "Crash zoom into the main subject.",
+      "clip": "f5df72f2599fba7d.mp4",
+      "offset": 0.4
+    },
+    {
+      "start": 4.551,
+      "end": 5.468,
+      "photo": "beat-mono-5.png",
+      "prompt": "Crash zoom into the main subject.",
+      "clip": "443d9c03f824777b.mp4",
+      "offset": 0.4
+    },
+    {
+      "start": 5.468,
+      "end": 6.397,
+      "photo": "beat-mono-1.png",
+      "prompt": "Crash zoom into the main subject.",
+      "clip": "5445509ca8f38b2d.mp4",
+      "offset": 0.4
+    },
+    {
+      "start": 6.397,
+      "end": 7.314,
+      "photo": "beat-mono-4.png",
+      "prompt": "Tilt up from the ground to the top of the frame.",
+      "clip": "8cd095b560b774f4.mp4",
+      "offset": 0.4
+    },
+    {
+      "start": 7.314,
+      "end": 8.243,
+      "photo": "beat-mono-3.png",
+      "prompt": "Whip pan left with motion blur, then settle on the main subject.",
+      "clip": "a3ba77c46a2f90bb.mp4",
+      "offset": 0.4
+    },
+    {
+      "start": 8.243,
+      "end": 9.16,
+      "photo": "beat-mono-6.png",
+      "prompt": "Tilt up from the ground to the top of the frame.",
+      "clip": "f28b794f86f22de8.mp4",
+      "offset": 0.4
+    },
+    {
+      "start": 9.16,
+      "end": 9.636,
+      "photo": "beat-mono-4.png",
+      "prompt": "Handheld camera bouncing to a steady beat.",
+      "clip": "c338391cca8c6a59.mp4",
+      "offset": 0.4
+    },
+    {
+      "start": 9.636,
+      "end": 10.089,
+      "photo": "beat-mono-1.png",
+      "prompt": "Fast push in toward the centre of the frame, everything in it moving with energy.",
+      "clip": "513a3132f3fd9c6b.mp4",
+      "offset": 0.4
+    },
+    {
+      "start": 10.089,
+      "end": 10.553,
+      "photo": "beat-mono-5.png",
+      "prompt": "Fast push in toward the centre of the frame, everything in it moving with energy.",
+      "clip": "cc6ac4356efa12d4.mp4",
+      "offset": 0.4
+    },
+    {
+      "start": 10.553,
+      "end": 11.006,
+      "photo": "beat-mono-3.png",
+      "prompt": "Slow pull back revealing the whole scene.",
+      "clip": "06b87fdc4ad1e751.mp4",
+      "offset": 0.4
+    },
+    {
+      "start": 11.006,
+      "end": 11.935,
+      "photo": "beat-mono-1.png",
+      "prompt": "Whip pan left with motion blur, then settle on the main subject.",
+      "clip": "392b9d905dbe4148.mp4",
+      "offset": 0.4
+    },
+    {
+      "start": 11.935,
+      "end": 12.852,
+      "photo": "beat-mono-3.png",
+      "prompt": "Fast push in toward the centre of the frame, everything in it moving with energy.",
+      "clip": "e10093a32c650888.mp4",
+      "offset": 0.4
+    },
+    {
+      "start": 12.852,
+      "end": 13.781,
+      "photo": "beat-mono-5.png",
+      "prompt": "Low camera glides forward, things passing close to the lens.",
+      "clip": "9eed131b6324709f.mp4",
+      "offset": 0.4
+    },
+    {
+      "start": 13.781,
+      "end": 14.698,
+      "photo": "beat-mono-2.png",
+      "prompt": "Tilt up from the ground to the top of the frame.",
+      "clip": "396def549689bbfc.mp4",
+      "offset": 0.4
+    },
+    {
+      "start": 14.698,
+      "end": 15.627,
+      "photo": "beat-mono-4.png",
+      "prompt": "Low camera glides forward, things passing close to the lens.",
+      "clip": "dd9c3e8aa70f5ad3.mp4",
+      "offset": 0.4
+    },
+    {
+      "start": 15.627,
+      "end": 16.544,
+      "photo": "beat-mono-1.png",
+      "prompt": "Slow pull back revealing the whole scene.",
+      "clip": "4b68ad26b35176f5.mp4",
+      "offset": 0.4
+    },
+    {
+      "start": 16.544,
+      "end": 17.473,
+      "photo": "beat-mono-6.png",
+      "prompt": "Low camera glides forward, things passing close to the lens.",
+      "clip": "39133a393977dea1.mp4",
+      "offset": 0.4
+    },
+    {
+      "start": 17.473,
+      "end": 18.39,
+      "photo": "beat-mono-3.png",
+      "prompt": "Low camera glides forward, things passing close to the lens.",
+      "clip": "a837a97c97741e84.mp4",
+      "offset": 0.4
+    },
+    {
+      "start": 18.39,
+      "end": 19.319,
+      "photo": "beat-mono-2.png",
+      "prompt": "Quick orbit to the right around the main subject.",
+      "clip": "5514d3d5bbbf6aa3.mp4",
+      "offset": 0.4
+    },
+    {
+      "start": 19.319,
+      "end": 20.236,
+      "photo": "beat-mono-3.png",
+      "prompt": "Tilt up from the ground to the top of the frame.",
+      "clip": "b4a3baf1122f742a.mp4",
+      "offset": 0.4
+    },
+    {
+      "start": 20.236,
+      "end": 21.165,
+      "photo": "beat-mono-2.png",
+      "prompt": "Low camera glides forward, things passing close to the lens.",
+      "clip": "a2c2df982454b9e7.mp4",
+      "offset": 0.4
+    },
+    {
+      "start": 21.165,
+      "end": 22.082,
+      "photo": "beat-mono-3.png",
+      "prompt": "Quick orbit to the right around the main subject.",
+      "clip": "6a7bf412c8bbf29b.mp4",
+      "offset": 0.4
+    },
+    {
+      "start": 22.082,
+      "end": 23.011,
+      "photo": "beat-mono-2.png",
+      "prompt": "Whip pan left with motion blur, then settle on the main subject.",
+      "clip": "05373b670eb5e27a.mp4",
+      "offset": 0.4
+    },
+    {
+      "start": 23.011,
+      "end": 23.94,
+      "photo": "beat-mono-4.png",
+      "prompt": "Fast push in toward the centre of the frame, everything in it moving with energy.",
+      "clip": "35c2382dddd10bf7.mp4",
+      "offset": 0.4
+    },
+    {
+      "start": 23.94,
+      "end": 24.52,
+      "photo": "beat-mono-2.png",
+      "prompt": "Handheld camera bouncing to a steady beat.",
+      "clip": "d1666468d88b2c86.mp4",
+      "offset": 0.4
+    },
+    {
+      "start": 24.52,
+      "end": 25.078,
+      "photo": "beat-mono-5.png",
+      "prompt": "Tilt up from the ground to the top of the frame.",
+      "clip": "6f87567308b3367a.mp4",
+      "offset": 0.4
+    },
+    {
+      "start": 25.078,
+      "end": 25.542,
+      "photo": "beat-mono-6.png",
+      "prompt": "Handheld camera bouncing to a steady beat.",
+      "clip": "73de44f066005109.mp4",
+      "offset": 0.4
+    },
+    {
+      "start": 25.542,
+      "end": 26.006,
+      "photo": "beat-mono-1.png",
+      "prompt": "Tilt up from the ground to the top of the frame.",
+      "clip": "5b079a6356f182c2.mp4",
+      "offset": 0.4
+    },
+    {
+      "start": 26.006,
+      "end": 26.471,
+      "photo": "beat-mono-6.png",
+      "prompt": "Fast push in toward the centre of the frame, everything in it moving with energy.",
+      "clip": "c8fc02f749f2e4d7.mp4",
+      "offset": 0.4
+    },
+    {
+      "start": 26.471,
+      "end": 26.935,
+      "photo": "beat-mono-1.png",
+      "prompt": "Handheld camera bouncing to a steady beat.",
+      "clip": "d6c0506ba7e13c86.mp4",
+      "offset": 0.4
+    },
+    {
+      "start": 26.935,
+      "end": 27.4,
+      "photo": "beat-mono-5.png",
+      "prompt": "Handheld camera bouncing to a steady beat.",
+      "clip": "770aa0aee32ba864.mp4",
+      "offset": 0.4
+    },
+    {
+      "start": 27.4,
+      "end": 27.852,
+      "photo": "beat-mono-4.png",
+      "prompt": "Whip pan left with motion blur, then settle on the main subject.",
+      "clip": "479e314136e8453c.mp4",
+      "offset": 0.4
+    },
+    {
+      "start": 27.852,
+      "end": 28.317,
+      "photo": "beat-mono-5.png",
+      "prompt": "Slow pull back revealing the whole scene.",
+      "clip": "82faed713cb43c66.mp4",
+      "offset": 0.4
+    },
+    {
+      "start": 28.317,
+      "end": 28.781,
+      "photo": "beat-mono-2.png",
+      "prompt": "Crash zoom into the main subject.",
+      "clip": "8948666893678022.mp4",
+      "offset": 0.4
+    },
+    {
+      "start": 28.781,
+      "end": 29.246,
+      "photo": "beat-mono-4.png",
+      "prompt": "Slow pull back revealing the whole scene.",
+      "clip": "926d280bce7f709f.mp4",
+      "offset": 0.4
+    },
+    {
+      "start": 29.246,
+      "end": 29.71,
+      "photo": "beat-mono-3.png",
+      "prompt": "Crash zoom into the main subject.",
+      "clip": "161efa70a6085b97.mp4",
+      "offset": 0.4
+    }
+  ]
+}
