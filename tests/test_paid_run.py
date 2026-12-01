@@ -152,6 +152,30 @@ def test_a_dropped_poll_connection_is_on_the_bill_once(tmp_path, photos, techno_
 
 
 @needs_ffmpeg
+def test_a_clip_whose_save_fails_is_on_the_bill_once(tmp_path, photos, techno_track, clip_bytes, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+    fake = FakeOpenRouter(content=clip_bytes)
+    monkeypatch.setattr(cli, "ClientOptions", fake.opts)
+    real_write = cli.Path.write_bytes
+
+    def disk_full(self, data):
+        if self.suffix == ".part":
+            raise OSError(28, "No space left on device")
+        return real_write(self, data)
+
+    monkeypatch.setattr(cli.Path, "write_bytes", disk_full)
+    try:
+        assert run(tmp_path, photos, techno_track) == 1
+        assert "bill: $0.060 this run" in capsys.readouterr().out  # completed jobs were billed
+        monkeypatch.setattr(cli.Path, "write_bytes", real_write)
+        assert run(tmp_path, photos, techno_track) == 0
+        assert fake.submits == 4, "the next run resumes, never resubmits"
+        assert "bill: $0.000 this run" in capsys.readouterr().out  # not counted twice
+    finally:
+        fake.server.shutdown()
+
+
+@needs_ffmpeg
 def test_bad_key_stops_the_batch_early(tmp_path, photos, techno_track, clip_bytes, monkeypatch, capsys):
     monkeypatch.chdir(tmp_path)
     fake = FakeOpenRouter(submit_status=401, content=clip_bytes)
