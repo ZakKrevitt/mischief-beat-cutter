@@ -86,12 +86,6 @@ def test_failed_clips_are_released_and_reported(tmp_path, photos, techno_track, 
 
 
 @needs_ffmpeg
-def test_max_usd_cannot_raise_the_hard_stop(tmp_path, photos, techno_track, capsys):
-    assert run(tmp_path, photos, techno_track, "--max-usd", "100") == 1
-    assert "at most $20" in capsys.readouterr().err
-
-
-@needs_ffmpeg
 def test_unclear_submit_is_counted_and_never_resubmitted(tmp_path, photos, techno_track, clip_bytes, monkeypatch, capsys):
     monkeypatch.chdir(tmp_path)
     fake = FakeOpenRouter(content=clip_bytes)

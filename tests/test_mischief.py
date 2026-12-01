@@ -9,7 +9,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import pytest
 
 from beat_cutter.mischief import (
-    Budget, ClientOptions, MischiefError, estimate_cost_usd, generate, map_with_concurrency, submit, validate_request,
+    ClientOptions, MischiefError, estimate_cost_usd, generate, map_with_concurrency, submit, validate_request,
 )
 
 PNG = b"\x89PNG\r\n\x1a\nfake"
@@ -172,40 +172,6 @@ def test_missing_key_is_a_clear_error(monkeypatch):
 def test_prices():
     assert estimate_cost_usd(3, "480p") == 0.015
     assert estimate_cost_usd(5, "720p") == 0.05
-
-
-def test_budget_confirms_once_and_hard_stops():
-    asked = []
-    b = Budget(confirm_above_usd=5, hard_stop_usd=20, confirm=lambda usd: asked.append(usd) or True)
-    b.approve(4.0)
-    assert asked == []
-    b.approve(6.0)
-    assert asked == [6.0]
-    with pytest.raises(MischiefError, match="hard stop"):
-        b.approve(21.0)
-    holds = [b.reserve(6.0) for _ in range(3)]
-    with pytest.raises(MischiefError, match="hard stop"):
-        b.reserve(6.0)
-    holds[0].settle(0.5)
-    holds[1].release()  # a failed clip does not count
-    holds[1].settle(6.0)  # closing twice does nothing
-    holds[2].settle(None)  # no cost reported: the estimate stands
-    assert b.spent_usd == 6.5
-
-
-def test_reserve_will_not_cross_the_confirm_line_without_approve():
-    b = Budget(confirm_above_usd=5)
-    for _ in range(5):
-        b.reserve(1.0).settle(1.0)
-    with pytest.raises(MischiefError, match="approve"):
-        b.reserve(1.0)
-
-
-def test_budget_refuses_unconfirmed_spend():
-    with pytest.raises(MischiefError, match="not confirmed"):
-        Budget(confirm=lambda usd: False).approve(6.0)
-    with pytest.raises(MischiefError, match="not confirmed"):
-        Budget().approve(6.0)
 
 
 def test_map_with_concurrency_keeps_order_and_errors():

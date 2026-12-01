@@ -21,7 +21,7 @@ from pathlib import Path
 
 from . import beats as beatlib
 from . import render
-from .mischief import FRAME_SIZES, Budget, ClientOptions, MischiefError, download, map_with_concurrency, poll, submit
+from .mischief import FRAME_SIZES, ClientOptions, MischiefError, download, map_with_concurrency, poll, submit
 from .music import MUSIC_PRICE_USD, PcmLengthError, generate_track
 from .plan import ClipJob, file_digest, plan_clips, plan_cut
 from .stills import IMAGE_MODEL, IMAGE_PRICE_USD, generate_still, read_scenes
@@ -29,7 +29,6 @@ from .stills import IMAGE_MODEL, IMAGE_PRICE_USD, generate_still, read_scenes
 REFS_LINE = ("The attached frames are STYLE REFERENCES ONLY: match their ink line, flat colour, caricature, "
              "texture and finish. Do not copy their characters, people, places or composition.")
 
-HARD_STOP_USD = 20.0
 # Bad key, no credits, or forbidden: every other clip would fail the same way, so stop early.
 STOP_STATUSES = (401, 402, 403)
 PHOTO_TYPES = {".jpg", ".jpeg", ".png", ".webp"}
@@ -76,9 +75,6 @@ def build_parser() -> argparse.ArgumentParser:
     r.add_argument("--out", type=Path, default=Path("media"))
     r.add_argument("--preview", action="store_true", help="free: local zoom-and-pan clips instead of mischief")
     r.add_argument("--dry-run", action="store_true", help="print the plan and cost, make nothing")
-    r.add_argument("--yes", action="store_true", help="skip the confirmation above $5")
-    r.add_argument("--max-usd", type=float, default=HARD_STOP_USD,
-                   help=f"hard stop for this run (default and maximum ${HARD_STOP_USD:.0f})")
     r.set_defaults(func=cmd_run)
 
     m = sub.add_parser("music", help="make a track with Lyria 3 on OpenRouter (paid)")
@@ -101,7 +97,6 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--model", default=IMAGE_MODEL)
     s.add_argument("--out", type=Path, default=Path("samples/photos"))
     s.add_argument("--dry-run", action="store_true", help="print the prompts and cost, make nothing")
-    s.add_argument("--yes", action="store_true", help="skip the confirmation above $5")
     s.set_defaults(func=cmd_stills)
     return p
 
@@ -116,8 +111,6 @@ def cmd_analyze(args) -> int:
 
 
 def cmd_run(args) -> int:
-    if not 0 < args.max_usd <= HARD_STOP_USD:
-        raise ValueError(f"--max-usd must be above 0 and at most ${HARD_STOP_USD:.0f}.")
     render.require_ffmpeg()
     started = time.monotonic()
     photos = find_photos(args.photos)
@@ -150,9 +143,7 @@ def cmd_run(args) -> int:
             print(f"  {j.key}  {j.photo.name}  {j.duration}s {j.resolution}  {j.prompt}")
         return 0
 
-    budget = Budget(hard_stop_usd=args.max_usd, confirm=lambda usd: args.yes or ask(f"This run will spend about ${usd:.2f}. Continue?"))
-    if todo and not args.preview:
-        budget.approve(planned)
+    bill = Bill()
 
     # Stills are named by content, so two photos never share one and an edited photo gets a new still.
     stills = {p: render.prepare_still(p, args.out / "stills" / f"{file_digest(p)[:16]}.jpg") for p in photos}
@@ -171,7 +162,7 @@ def cmd_run(args) -> int:
             render.preview_clip(stills[job.photo], out, job.duration, jobs.index(job), size)
         else:
             try:
-                make_clip(job, stills[job.photo], out, budget, args.out / "runs.jsonl")
+                make_clip(job, stills[job.photo], out, bill, args.out / "runs.jsonl")
             except MischiefError as err:
                 if err.status in STOP_STATUSES or "OPENROUTER_API_KEY" in str(err):
                     stop.set()
@@ -204,41 +195,38 @@ def cmd_run(args) -> int:
     }, indent=2) + "\n")
 
     used = len({s.clip for s in segments})
-    spent = budget.spent_usd
+    spent = bill.total_usd
     print(f"done: {video} ({window.length:.1f} s, {len(segments)} cuts from {used} clips at {a.bpm:.1f} BPM), {gif}")
     print(f"bill: ${spent:.3f} this run" + ("" if args.preview else f", {len(todo)} new clips") +
           f", wall time {time.monotonic() - started:.0f} s")
     return 0
 
 
-def make_clip(job: ClipJob, still: Path, out: Path, budget: Budget, log: Path) -> None:
+def make_clip(job: ClipJob, still: Path, out: Path, bill: "Bill", log: Path) -> None:
     """Makes one mischief clip. The job is saved as soon as the submit returns, so an
     interrupted run resumes polling on the next start instead of paying again."""
     pending = out.with_suffix(".job.json")
     opts = ClientOptions()
     started = time.monotonic()
     if pending.exists():
-        job_obj = json.loads(pending.read_text())  # paid for in an earlier run: no new hold
-        hold = None
+        job_obj = json.loads(pending.read_text())  # paid for in an earlier run: not added to this run's bill
+        resumed = True
     else:
-        hold = budget.reserve(job.estimated_cost_usd)
+        resumed = False
         try:
             job_obj = submit(still, job.prompt, job.duration, job.resolution, opts=opts)
         except MischiefError as err:
             if err.status is not None and 400 <= err.status < 500:
-                hold.release()  # rejected at submit: free
-                raise
-            unclear(out, hold, err)
+                raise  # rejected at submit: free
+            unclear(out, bill, job.estimated_cost_usd, err)
         except Exception as err:  # noqa: BLE001 - timeout or dropped connection
-            unclear(out, hold, err)
+            unclear(out, bill, job.estimated_cost_usd, err)
         pending.write_text(json.dumps(job_obj))
     try:
         finished = poll(job_obj, opts)
     except MischiefError as err:
         if err.job and err.job.get("status") in ("failed", "cancelled", "expired"):
-            pending.unlink(missing_ok=True)  # terminal: the next run submits a fresh job
-            if hold:
-                hold.release()  # failed clips do not count against the budget
+            pending.unlink(missing_ok=True)  # terminal, not billed: the next run submits a fresh job
         # Anything else (404, 5xx, timeout) keeps the job file: the next run polls again.
         raise
     pending.write_text(json.dumps(finished))  # keeps expires_at and the cost for a resumed download
@@ -248,8 +236,8 @@ def make_clip(job: ClipJob, still: Path, out: Path, budget: Budget, log: Path) -
         if err.status in (404, 410):
             # Completed and billed, but the link expired (24 h): the clip is gone for good.
             pending.unlink(missing_ok=True)
-            if hold:
-                hold.settle(None)
+            if not resumed:
+                bill.add(job.estimated_cost_usd)
             raise MischiefError(f"{out.stem} finished but its download link expired; the next run makes it again "
                                 "as a new paid clip.", status=err.status) from err
         raise
@@ -259,18 +247,18 @@ def make_clip(job: ClipJob, still: Path, out: Path, budget: Budget, log: Path) -
     pending.unlink(missing_ok=True)
     cost = (finished.get("usage") or {}).get("cost")
     cost = float(cost) if isinstance(cost, (int, float)) else None
-    if hold:
-        hold.settle(cost)
+    if not resumed:
+        bill.add(job.estimated_cost_usd if cost is None else cost)
     append_log(log, {"kind": "clip", "key": job.key, "photo": job.photo.name, "prompt": job.prompt,
                      "duration": job.duration, "resolution": job.resolution, "job_id": finished.get("id"),
                      "cost_usd": cost, "estimated_cost_usd": job.estimated_cost_usd,
                      "wall_time_s": round(time.monotonic() - started, 1)})
 
 
-def unclear(out: Path, hold, err: Exception) -> None:
+def unclear(out: Path, bill: "Bill", estimate_usd: float, err: Exception) -> None:
     """A submit that failed without a clear rejection may still have started a paid job.
     Count it, and block automatic resubmits of this clip until the user checks."""
-    hold.settle(None)
+    bill.add(estimate_usd)
     out.with_suffix(".unknown").write_text(f"{type(err).__name__}: {err}\n")
     raise MischiefError(f"Submit for {out.stem} failed without a clear answer ({err}). It may have been charged; "
                         f"this clip will not be resubmitted until you delete {out.with_suffix('.unknown')}.")
@@ -326,16 +314,10 @@ def cmd_stills(args) -> int:
         for i, prompt in todo:
             print(f"\n--- still-{i:02d}.jpg ---\n{prompt}")
         return 0
-    budget = Budget(confirm=lambda usd: args.yes or ask(f"This will spend about ${usd:.2f}. Continue?"))
-    budget.approve(planned)
+    bill = Bill()
     for i, prompt in todo:
-        hold = budget.reserve(IMAGE_PRICE_USD)
-        try:
-            still = generate_still(prompt, refs, args.model)
-        except Exception:
-            hold.release()
-            raise
-        hold.settle(still.cost_usd)
+        still = generate_still(prompt, refs, args.model)
+        bill.add(IMAGE_PRICE_USD if still.cost_usd is None else still.cost_usd)
         raw = args.out / f".still-{i:02d}.{still.ext}"
         raw.write_bytes(still.image)
         render.prepare_still(raw, args.out / f"still-{i:02d}.jpg")  # 1280x720, the shape mischief wants
@@ -344,7 +326,7 @@ def cmd_stills(args) -> int:
         print(f"  still-{i:02d}.jpg in {still.wall_time_s:.0f} s, ${cost:.3f}")
         append_log(Path("media/runs.jsonl"), {"kind": "still", "model": args.model, "file": f"still-{i:02d}.jpg",
                                               "cost_usd": still.cost_usd, "wall_time_s": round(still.wall_time_s, 1)})
-    print(f"bill: ${budget.spent_usd:.3f}")
+    print(f"bill: ${bill.total_usd:.3f}")
     return 0
 
 
@@ -372,10 +354,20 @@ def read_prompts(path: Path) -> list[str]:
     return [ln for ln in lines if ln and not ln.startswith("#")]
 
 
-def ask(question: str) -> bool:
-    if not sys.stdin.isatty():
-        return False
-    return input(f"{question} [y/N] ").strip().lower() in ("y", "yes")
+class Bill:
+    """What this run cost, added up across clip threads. Reported cost when known, the price table otherwise."""
+
+    def __init__(self) -> None:
+        self._total = 0.0
+        self._lock = threading.Lock()
+
+    def add(self, usd: float) -> None:
+        with self._lock:
+            self._total = round(self._total + usd, 4)
+
+    @property
+    def total_usd(self) -> float:
+        return self._total
 
 
 def append_log(path: Path, entry: dict) -> None:

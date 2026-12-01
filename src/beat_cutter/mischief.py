@@ -22,7 +22,6 @@ from __future__ import annotations
 import base64
 import json
 import os
-import threading
 import time
 import urllib.error
 import urllib.parse
@@ -179,76 +178,6 @@ def generate(image: Any, prompt: str, duration: int = DEFAULT_DURATION, resoluti
         wall_time_s=time.monotonic() - started,
         request={"prompt": prompt, "duration": duration, "resolution": resolution, "seed": seed},
     )
-
-
-class Hold:
-    """One clip's reservation. settle(cost) when it finishes, release() if it fails."""
-
-    def __init__(self, budget: "Budget", estimate_usd: float):
-        self._budget = budget
-        self._estimate = estimate_usd
-        self._open = True
-
-    def settle(self, actual_usd: float | None = None) -> None:
-        self._close(self._estimate if actual_usd is None else actual_usd)
-
-    def release(self) -> None:
-        self._close(0.0)
-
-    def _close(self, actual_usd: float) -> None:
-        with self._budget._lock:
-            if not self._open:
-                return
-            self._open = False
-            self._budget._spent = _round(self._budget._spent - self._estimate + actual_usd)
-
-
-class Budget:
-    """A spend guard for runs of many clips. Thread safe. Mirrors createBudget in mischief.ts.
-
-        budget = Budget(confirm=ask_user)
-        budget.approve(len(clips) * estimate_cost_usd())   # asks once above $5
-        hold = budget.reserve(estimate)                    # before each submit
-        try: result = generate(...); hold.settle(result.cost_usd)
-        except Exception: hold.release(); raise
-
-    reserve() refuses anything past hard_stop_usd, and refuses to cross confirm_above_usd
-    unless approve() was confirmed first, so a kit cannot skip the question by accident.
-    """
-
-    def __init__(self, confirm_above_usd: float = 5.0, hard_stop_usd: float = 20.0,
-                 confirm: Callable[[float], bool] | None = None):
-        self.confirm_above = confirm_above_usd
-        self.hard_stop = hard_stop_usd
-        self._confirm = confirm
-        self._confirmed = False
-        self._spent = 0.0
-        self._lock = threading.Lock()
-
-    def approve(self, planned_usd: float) -> None:
-        """Check a planned batch up front, so the user is asked once, not mid-run."""
-        total = _round(self._spent + planned_usd)
-        if total > self.hard_stop:
-            raise MischiefError(f"Planned spend ${total} is over the ${self.hard_stop} hard stop.")
-        if not self._confirmed and total > self.confirm_above:
-            if not self._confirm or not self._confirm(total):
-                raise MischiefError(f"Planned spend ${total} is over ${self.confirm_above} and was not confirmed.")
-            self._confirmed = True
-
-    def reserve(self, estimate_usd: float) -> Hold:
-        """Hold the estimate for one clip before submitting it."""
-        with self._lock:
-            if self._spent + estimate_usd > self.hard_stop:
-                raise MischiefError(f"Stopping: the next clip would take spend past the ${self.hard_stop} hard stop.")
-            if not self._confirmed and self._spent + estimate_usd > self.confirm_above:
-                raise MischiefError(f"Stopping: the next clip would take spend past ${self.confirm_above}. "
-                                    "Call approve() with the planned total first.")
-            self._spent = _round(self._spent + estimate_usd)
-        return Hold(self, estimate_usd)
-
-    @property
-    def spent_usd(self) -> float:
-        return self._spent
 
 
 T = TypeVar("T")

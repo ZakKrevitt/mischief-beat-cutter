@@ -25,8 +25,8 @@ sets the grid), pick a window of whole bars, plan N clips across the photos with
 motion prompts, make them with at most 3 in flight, then cut them with ffmpeg so every
 cut lands on a beat: round each cut time to the output frame grid and trim each segment
 to an exact frame count, so the edit never drifts. Mux the track's window underneath.
-Show the cost and wall time of every run. Estimate the batch first, ask above $5, stop
-hard at $20. Never retry a submit automatically: each submit is a paid generation.
+Show the cost and wall time of every run. Never retry a submit automatically: each
+submit is a paid generation.
 Cache finished clips by a hash of photo, prompt and settings so a rerun never pays twice.
 ```
 
@@ -56,7 +56,7 @@ beat-cutter run               # paid: makes the mischief clips and cuts media/cu
 
 1. Analyses the track (free). It tracks the kick drum, works out the BPM, guesses where each bar starts, and picks the loudest stretch of whole bars that fits `--length`. A track with no beat fails here, before anything is spent.
 2. Plans the clips. `--clips 40` spreads 40 clips across your photos and gives each photo a different run of motions from `prompts/motions.txt`.
-3. Makes the clips, three at a time, with a spend check before the first submit. Each finished clip is saved under a hash of its photo, prompt and settings, so running again never pays for the same clip twice. If a run is interrupted after a submit, the next run picks the job up again instead of paying for a new one.
+3. Makes the clips, three at a time. Each finished clip is saved under a hash of its photo, prompt and settings, so running again never pays for the same clip twice. If a run is interrupted after a submit, the next run picks the job up again instead of paying for a new one.
 4. Cuts on the beat. It cuts every 2 beats (`--cut-every`), and every beat on the loudest bars, so the edit speeds up where the track hits hardest (`--steady` turns that off). The same photo never shows twice in a row, and every clip is used once before any repeats. Each cut time is rounded to the 30 fps output grid and each segment is trimmed to an exact frame count, so the picture stays on the beat to the end.
 5. Writes `media/cut.mp4` with the track underneath, `media/cut.gif` (the first 8 s, for a README), and `media/cut.json` (which photo, prompt and clip is in every segment).
 
@@ -106,7 +106,7 @@ All 40 clips came back and all 40 are in the cut. The barn dance, the drum, the 
 | A 30 s track | google/lyria-3-clip-preview | $0.04 |
 | One still | google/gemini-3-pro-image | about $0.14 |
 
-Every run prints what it spent and how long it took. Above $5 it asks before starting, and it never goes past $20 in one run (`--max-usd` can lower that, not raise it). If a submit fails without a clear answer, such as a timeout, the clip is counted as paid and is not submitted again until you check your [OpenRouter activity](https://openrouter.ai/activity) and delete its `.unknown` file in `media/clips/`.
+Every run prints what it spent and how long it took. If a submit fails without a clear answer, such as a timeout, the clip is counted as paid and is not submitted again until you check your [OpenRouter activity](https://openrouter.ai/activity) and delete its `.unknown` file in `media/clips/`.
 
 ## When not to use it
 
@@ -115,7 +115,7 @@ mischief makes fast, cheap drafts: 3 or 5 seconds, 16:9, up to 720p, no audio. T
 ## Layout
 
 ```text
-src/beat_cutter/mischief.py   the mischief client: submit, poll, download, cost, budget, concurrency
+src/beat_cutter/mischief.py   the mischief client: submit, poll, download, cost, concurrency
 src/beat_cutter/beats.py      beat tracking, tempo folding, the cut window
 src/beat_cutter/plan.py       which clips to make, and which clip goes on which beat
 src/beat_cutter/render.py     ffmpeg: stills, free preview clips, the cut, the GIF
