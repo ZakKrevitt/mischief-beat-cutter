@@ -83,3 +83,36 @@ def test_failed_clips_are_released_and_reported(tmp_path, photos, techno_track, 
         assert not list((tmp_path / "media/clips").glob("*.job.json"))  # next run submits fresh jobs
     finally:
         fake.server.shutdown()
+
+
+@needs_ffmpeg
+def test_max_usd_cannot_raise_the_hard_stop(tmp_path, photos, techno_track, capsys):
+    assert run(tmp_path, photos, techno_track, "--max-usd", "100") == 1
+    assert "at most $20" in capsys.readouterr().err
+
+
+@needs_ffmpeg
+def test_unclear_submit_is_counted_and_never_resubmitted(tmp_path, photos, techno_track, clip_bytes, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+    fake = FakeOpenRouter(content=clip_bytes)
+    monkeypatch.setattr(cli, "ClientOptions", fake.opts)
+
+    def timeout(*a, **k):
+        raise TimeoutError("read timed out")
+
+    monkeypatch.setattr(cli, "submit", timeout)
+    try:
+        assert run(tmp_path, photos, techno_track) == 1
+        out = capsys.readouterr()
+        assert "may have been charged" in out.err and "bill: $" not in out.out
+        markers = list((tmp_path / "media/clips").glob("*.unknown"))
+        assert len(markers) == 4
+        monkeypatch.undo()
+        monkeypatch.chdir(tmp_path)
+        monkeypatch.setattr(cli, "ClientOptions", fake.opts)
+        # Next run: the four clips stay blocked, so nothing is submitted.
+        assert run(tmp_path, photos, techno_track) == 1
+        assert fake.submits == 0
+        assert "delete" in capsys.readouterr().err
+    finally:
+        fake.server.shutdown()

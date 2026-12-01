@@ -65,8 +65,8 @@ Still to confirm with the first paid call (these are written as defensive code u
 - Every submit is a paid generation. Never retry a submit automatically. Retry only polls and downloads, and only on 429, 5xx or a network error.
 - Analyse the track before spending anything, so a bad input fails for free.
 - Estimate the whole batch first with `Budget.approve` (asks above $5, refuses above $20), hold each clip with `Budget.reserve`, then `hold.settle(cost)` or `hold.release()` if it fails. `reserve` refuses to cross $5 unless `approve` was confirmed.
-- At most 3 clips in flight.
-- A clip's file name is a hash of its photo bytes, prompt, duration, resolution and take number. A finished file is never regenerated. The job is written to `<key>.job.json` right after submit, so an interrupted run resumes polling instead of paying again.
+- At most 3 clips in flight (`--concurrency` accepts 1 to 3), and never more than $20 a run (`--max-usd` only lowers it).
+- A clip's file name is a hash of its photo bytes, prompt, duration, resolution and take number. A finished file is never regenerated. The job is written to `<key>.job.json` right after submit, so an interrupted run resumes polling instead of paying again. A submit that fails with a 4xx is free and is released. Any other failure (timeout, dropped connection, 5xx) may have started a paid job, so it is counted and `<key>.unknown` blocks a resubmit until the user deletes it. A completed job whose download link has expired (404 or 410) is dropped and resubmitted on the next run.
 - Show cost and wall time for every run; log every paid call to `media/runs.jsonl`.
 - The key comes from `OPENROUTER_API_KEY` in `.env`. The clients only send it to openrouter.ai.
 
@@ -81,4 +81,5 @@ Still to confirm with the first paid call (these are written as defensive code u
 
 - librosa's beat tracker on the full spectrum locked onto the off-beat hi-hats of a four-on-the-floor loop, half a beat late. Tracking only the low band fixed it.
 - The tracker's own tempo is rounded to its analysis frames (143.6 for a 140 BPM loop). A line fit through the beat times gives the right number.
+- The independent review found that two byte-identical photos produced duplicate clip keys, which two threads could submit at once, and that stills cached by file stem could send the wrong image. Takes are now counted by photo content, and stills are named by content hash.
 - ffmpeg's `-shortest` dropped the last frames of the cut, because the AAC audio ends a few milliseconds early. The video sets the length instead.

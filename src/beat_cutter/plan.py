@@ -25,7 +25,7 @@ class ClipJob:
     def key(self) -> str:
         """Stable id for this clip. A clip with the same key is never paid for twice."""
         h = hashlib.sha256()
-        h.update(_file_digest(self.photo).encode())
+        h.update(file_digest(self.photo).encode())
         h.update(f"|{self.prompt}|{self.duration}|{self.resolution}|{self.take}".encode())
         return h.hexdigest()[:16]
 
@@ -54,13 +54,14 @@ def plan_clips(photos: list[Path], motions: list[str], count: int, duration: int
     if not motions:
         raise ValueError("No motion prompts.")
     jobs: list[ClipJob] = []
-    seen: dict[tuple[Path, str], int] = {}
+    seen: dict[tuple[str, str], int] = {}  # by photo content, so duplicate files never share a key
     for i in range(count):
         p = i % len(photos)
         round_ = i // len(photos)
         motion = motions[(p + round_) % len(motions)]  # offset by photo so neighbours differ
-        take = seen.get((photos[p], motion), 0)
-        seen[(photos[p], motion)] = take + 1
+        digest = file_digest(photos[p])
+        take = seen.get((digest, motion), 0)
+        seen[(digest, motion)] = take + 1
         jobs.append(ClipJob(photos[p], motion, duration, resolution, take))
     return jobs
 
@@ -106,11 +107,13 @@ def plan_cut(window: Window, clip_photos: list[Path], clip_seconds: float, cut_e
     order: list[int] = []
     uses: dict[int, int] = {}
     last_photo: Path | None = None
-    for first, count in cut_lengths(window, cut_every, accent):
+    for first, count in _fit_to_clips(cut_lengths(window, cut_every, accent), beats, clip_seconds):
         if not order:
-            order = list(range(len(clip_photos)))
-            rng.shuffle(order)
-        pick = next((k for k in order if clip_photos[k] != last_photo), order[0])
+            order = _shuffled(len(clip_photos), rng)
+        pick = next((k for k in order if clip_photos[k] != last_photo), None)
+        if pick is None:  # only that photo is left in this pass: start the next pass early
+            order += _shuffled(len(clip_photos), rng)
+            pick = next((k for k in order if clip_photos[k] != last_photo), order[0])
         order.remove(pick)
         start = beats[first] - window.start
         end = beats[first + count] - window.start
@@ -119,6 +122,28 @@ def plan_cut(window: Window, clip_photos: list[Path], clip_seconds: float, cut_e
         segments.append(Segment(pick, start, end, _offset(clip_seconds, end - start, n)))
         last_photo = clip_photos[pick]
     return segments
+
+
+def _fit_to_clips(lengths: list[tuple[int, int]], beats: list[float], clip_seconds: float) -> list[tuple[int, int]]:
+    """Splits any segment longer than a clip, so no segment ends on a frozen last frame.
+    A single beat longer than a clip (very slow tracks) is left as it is."""
+    out: list[tuple[int, int]] = []
+    for first, count in lengths:
+        stack = [(first, count)]
+        while stack:
+            f, c = stack.pop(0)
+            if c > 1 and beats[f + c] - beats[f] > clip_seconds - 0.2:
+                half = c // 2
+                stack[:0] = [(f, half), (f + half, c - half)]
+            else:
+                out.append((f, c))
+    return out
+
+
+def _shuffled(n: int, rng: random.Random) -> list[int]:
+    order = list(range(n))
+    rng.shuffle(order)
+    return order
 
 
 def _offset(clip_seconds: float, length: float, use: int) -> float:
@@ -131,7 +156,7 @@ def _offset(clip_seconds: float, length: float, use: int) -> float:
 _digests: dict[Path, str] = {}
 
 
-def _file_digest(path: Path) -> str:
+def file_digest(path: Path) -> str:
     if path not in _digests:
         _digests[path] = hashlib.sha256(Path(path).read_bytes()).hexdigest()
     return _digests[path]

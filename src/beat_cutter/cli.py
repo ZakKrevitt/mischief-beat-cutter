@@ -22,12 +22,13 @@ from . import beats as beatlib
 from . import render
 from .mischief import FRAME_SIZES, Budget, ClientOptions, MischiefError, download, map_with_concurrency, poll, submit
 from .music import MUSIC_PRICE_USD, generate_track
-from .plan import ClipJob, plan_clips, plan_cut
+from .plan import ClipJob, file_digest, plan_clips, plan_cut
 from .stills import IMAGE_MODEL, IMAGE_PRICE_USD, generate_still, read_scenes
 
 REFS_LINE = ("The attached frames are STYLE REFERENCES ONLY: match their ink line, flat colour, caricature, "
              "texture and finish. Do not copy their characters, people, places or composition.")
 
+HARD_STOP_USD = 20.0
 PHOTO_TYPES = {".jpg", ".jpeg", ".png", ".webp"}
 AUDIO_TYPES = {".mp3", ".wav", ".flac", ".ogg", ".m4a", ".aac"}
 
@@ -68,12 +69,13 @@ def build_parser() -> argparse.ArgumentParser:
     r.add_argument("--bpm", type=float, default=None, help="tempo hint if detection is off")
     r.add_argument("--cut-every", type=int, default=2, help="beats per cut (default 2)")
     r.add_argument("--steady", action="store_true", help="no faster cuts on the loudest bars")
-    r.add_argument("--concurrency", type=int, default=3)
+    r.add_argument("--concurrency", type=int, choices=(1, 2, 3), default=3, help="clips in flight, at most 3")
     r.add_argument("--out", type=Path, default=Path("media"))
     r.add_argument("--preview", action="store_true", help="free: local zoom-and-pan clips instead of mischief")
     r.add_argument("--dry-run", action="store_true", help="print the plan and cost, make nothing")
     r.add_argument("--yes", action="store_true", help="skip the confirmation above $5")
-    r.add_argument("--max-usd", type=float, default=20.0, help="hard stop for this run (default $20)")
+    r.add_argument("--max-usd", type=float, default=HARD_STOP_USD,
+                   help=f"hard stop for this run (default and maximum ${HARD_STOP_USD:.0f})")
     r.set_defaults(func=cmd_run)
 
     m = sub.add_parser("music", help="make a track with Lyria 3 on OpenRouter (paid)")
@@ -107,6 +109,8 @@ def cmd_analyze(args) -> int:
 
 
 def cmd_run(args) -> int:
+    if not 0 < args.max_usd <= HARD_STOP_USD:
+        raise ValueError(f"--max-usd must be above 0 and at most ${HARD_STOP_USD:.0f}.")
     render.require_ffmpeg()
     started = time.monotonic()
     photos = find_photos(args.photos)
@@ -121,8 +125,16 @@ def cmd_run(args) -> int:
     jobs = plan_clips(photos, motions, args.clips, args.duration, args.resolution)
     clip_dir = args.out / ("preview-clips" if args.preview else "clips")
     clip_dir.mkdir(parents=True, exist_ok=True)
+    if window.length < args.length - 0.5:
+        print(f"note: the track only has {window.length:.1f} s of whole bars, shorter than --length {args.length:g}")
+    blocked = [j for j in jobs if (clip_dir / f"{j.key}.unknown").exists()]
+    for j in blocked:
+        print(f"  skipped {j.key} ({j.photo.name}): an earlier submit may have gone through. Check your OpenRouter "
+              f"activity, then delete {clip_dir / (j.key + '.unknown')} to try it again.", file=sys.stderr)
+    jobs = [j for j in jobs if j not in blocked]
     todo = [j for j in jobs if not (clip_dir / f"{j.key}.mp4").exists()]
-    planned = 0.0 if args.preview else round(sum(j.estimated_cost_usd for j in todo), 4)
+    to_submit = [j for j in todo if not (clip_dir / f"{j.key}.job.json").exists()]  # resumed jobs were paid already
+    planned = 0.0 if args.preview else round(sum(j.estimated_cost_usd for j in to_submit), 4)
     print(f"clips: {len(jobs)} planned from {len(photos)} photos, {len(jobs) - len(todo)} already made, "
           f"{len(todo)} to make, estimated ${planned:.3f}" + (" (preview: free)" if args.preview else ""))
 
@@ -135,7 +147,8 @@ def cmd_run(args) -> int:
     if todo and not args.preview:
         budget.approve(planned)
 
-    stills = {p: render.prepare_still(p, args.out / "stills" / f"{p.stem}.jpg") for p in photos}
+    # Stills are named by content, so two photos never share one and an edited photo gets a new still.
+    stills = {p: render.prepare_still(p, args.out / "stills" / f"{file_digest(p)[:16]}.jpg") for p in photos}
     size = FRAME_SIZES[args.resolution]
     done_count = [len(jobs) - len(todo)]
 
@@ -195,15 +208,20 @@ def make_clip(job: ClipJob, still: Path, out: Path, budget: Budget, log: Path) -
         hold = budget.reserve(job.estimated_cost_usd)
         try:
             job_obj = submit(still, job.prompt, job.duration, job.resolution, opts=opts)
-        except Exception:
-            hold.release()  # a rejected submit is free
-            raise
+        except MischiefError as err:
+            if err.status is not None and 400 <= err.status < 500:
+                hold.release()  # rejected at submit: free
+                raise
+            unclear(out, hold, err)
+        except Exception as err:  # noqa: BLE001 - timeout or dropped connection
+            unclear(out, hold, err)
         pending.write_text(json.dumps(job_obj))
     try:
         finished = poll(job_obj, opts)
         video = download(finished, opts)
     except MischiefError as err:
-        if err.job and err.job.get("status") in ("failed", "cancelled", "expired"):
+        gone = err.status in (404, 410)  # finished, but the download link expired (24 h)
+        if gone or (err.job and err.job.get("status") in ("failed", "cancelled", "expired")):
             pending.unlink(missing_ok=True)  # terminal: the next run submits a fresh job
             if hold:
                 hold.release()  # failed clips do not count against the budget
@@ -220,6 +238,15 @@ def make_clip(job: ClipJob, still: Path, out: Path, budget: Budget, log: Path) -
                      "duration": job.duration, "resolution": job.resolution, "job_id": finished.get("id"),
                      "cost_usd": cost, "estimated_cost_usd": job.estimated_cost_usd,
                      "wall_time_s": round(time.monotonic() - started, 1)})
+
+
+def unclear(out: Path, hold, err: Exception) -> None:
+    """A submit that failed without a clear rejection may still have started a paid job.
+    Count it, and block automatic resubmits of this clip until the user checks."""
+    hold.settle(None)
+    out.with_suffix(".unknown").write_text(f"{type(err).__name__}: {err}\n")
+    raise MischiefError(f"Submit for {out.stem} failed without a clear answer ({err}). It may have been charged; "
+                        f"this clip will not be resubmitted until you delete {out.with_suffix('.unknown')}.")
 
 
 def cmd_music(args) -> int:
@@ -248,6 +275,12 @@ def cmd_stills(args) -> int:
     prompts = [((REFS_LINE + "\n\n") if refs else "") + style.replace("{scene}", scene) for scene in scenes]
     args.out.mkdir(parents=True, exist_ok=True)
     todo = [(i, p) for i, p in enumerate(prompts, 1) if not (args.out / f"still-{i:02d}.jpg").exists()]
+    for i, _ in list(todo):  # a paid image saved before a failed crop: finish it, don't pay again
+        raw = next(args.out.glob(f".still-{i:02d}.*"), None)
+        if raw:
+            render.prepare_still(raw, args.out / f"still-{i:02d}.jpg")
+            raw.unlink()
+            todo = [t for t in todo if t[0] != i]
     planned = round(len(todo) * IMAGE_PRICE_USD, 2)
     print(f"stills: {len(prompts)} scenes, {len(todo)} to make with {args.model}, {len(refs)} style references, "
           f"estimated ${planned:.2f}")

@@ -92,7 +92,7 @@ beat-cutter music --size pro --prompt "..."          # a full-length song, $0.08
 | A 30 s track | google/lyria-3-clip-preview | $0.04 |
 | One still | google/gemini-3-pro-image | about $0.14 |
 
-Every run prints what it spent and how long it took. Above $5 it asks before starting, and it never goes past $20 in one run (`--max-usd` lowers that).
+Every run prints what it spent and how long it took. Above $5 it asks before starting, and it never goes past $20 in one run (`--max-usd` can lower that, not raise it). If a submit fails without a clear answer, such as a timeout, the clip is counted as paid and is not submitted again until you check your [OpenRouter activity](https://openrouter.ai/activity) and delete its `.unknown` file in `media/clips/`.
 
 ## When not to use it
 

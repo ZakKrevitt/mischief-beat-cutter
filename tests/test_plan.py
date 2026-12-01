@@ -68,3 +68,26 @@ def test_cut_covers_the_window_without_gaps(tmp_path):
     assert all(0 <= s.offset and s.offset + s.length <= 3.06 for s in segs)
     first_pass = [s.clip for s in segs[:12]]
     assert sorted(first_pass) == list(range(12))  # every clip used once before repeats
+
+
+def test_identical_photos_never_share_a_key(tmp_path):
+    a, b = tmp_path / "x.jpg", tmp_path / "y.jpg"
+    a.write_bytes(b"same")
+    b.write_bytes(b"same")
+    jobs = plan_clips([a, b], ["push in"], 4)
+    assert len({j.key for j in jobs}) == 4
+
+
+def test_no_photo_twice_in_a_row_across_passes(tmp_path):
+    photos = make_photos(tmp_path)
+    clip_photos = [photos[i % 3] for i in range(6)]
+    for seed in range(30):
+        segs = plan_cut(window(n_beats=96, loud_bars=(3, 9, 17)), clip_photos, clip_seconds=5.06, seed=seed)
+        assert all(clip_photos[a.clip] != clip_photos[b.clip] for a, b in zip(segs, segs[1:])), seed
+
+
+def test_long_segments_are_split_to_fit_a_clip(tmp_path):
+    photos = make_photos(tmp_path)
+    segs = plan_cut(window(n_beats=32, period=0.5), photos, clip_seconds=3.06, cut_every=8, accent=False)
+    assert all(s.length <= 3.06 - 0.2 for s in segs)
+    assert all(s.offset + s.length <= 3.06 for s in segs)
